@@ -20,7 +20,7 @@ struct RenderSettings {
    * passes compute bit-identical depth. Alpha-tested materials
    * (MaterialType::Cutout) take part too, with an alpha-testing depth shader.
    */
-  bool depthPrepass = true;
+  bool depthPrepass = false;
 
   /**
    * Cross-fade between LodComponent levels instead of switching in one frame:

@@ -11,7 +11,6 @@
 #include <GLFW/glfw3.h>
 
 #include <algorithm>
-#include <cmath>
 
 namespace componeng::editor {
 namespace {

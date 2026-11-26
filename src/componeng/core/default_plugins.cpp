@@ -4,7 +4,6 @@
 #include "componeng/camera/camera_plugin.hpp"
 #include "componeng/core/engine.hpp"
 #include "componeng/input/input_plugin.hpp"
-#include "componeng/input/runtime_input_plugin.hpp"
 #include "componeng/physics/physics_plugin.hpp"
 #include "componeng/renderer/render_plugin.hpp"
 
@@ -23,7 +22,6 @@ void DefaultPlugins::addUnlessDisabled(Engine &engine, P plugin) {
 void DefaultPlugins::build(Engine &engine) {
   addUnlessDisabled(engine, window);
   addUnlessDisabled(engine, input::InputPlugin{});
-  addUnlessDisabled(engine, input::RuntimeInputPlugin{});
   addUnlessDisabled(engine, physics::PhysicsPlugin{});
   addUnlessDisabled(engine, camera::CameraPlugin{});
   addUnlessDisabled(engine, audio::AudioPlugin{});

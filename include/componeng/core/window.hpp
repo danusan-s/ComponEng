@@ -54,7 +54,7 @@ public:
 private:
   GLFWwindow *m_handle = nullptr;
   componeng::renderer::rhi::IDevice *m_renderDevice = nullptr;
-  CursorMode m_cursorMode = CursorMode::Normal;
+  CursorMode m_cursorMode = CursorMode::Captured;
   int m_width = 0;
   int m_height = 0;
 };

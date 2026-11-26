@@ -90,6 +90,8 @@ if (NOT COMPONENG_PROFILING)
   target_compile_definitions(ComponEng PUBLIC COMPONENG_DISABLE_PROFILING)
 endif()
 
+target_compile_features(ComponEng PUBLIC cxx_std_23)
+
 # Include directories (PUBLIC so game can access them)
 target_include_directories(ComponEng
     PUBLIC
