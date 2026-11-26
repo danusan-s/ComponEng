@@ -15,7 +15,7 @@ void OrbitingSound::onUpdate(const componeng::ecs::SystemState &state) {
   auto &audioEngine =
       state.world->getResource<componeng::audio::AudioManager>();
 
-  double time = state.world->getTime();
+  double time = state.world->getSimulationTime();
   state.world->query()
       .write<componeng::core::TransformComponent>()
       .read<componeng::audio::AudioComponent>()

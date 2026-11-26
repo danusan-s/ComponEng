@@ -6,8 +6,8 @@ namespace componeng::renderer {
 
 // Drawing: the mesh, material, light, skybox and LOD components, the asset
 // manager with the engine's built-in shaders, textures, materials and meshes,
-// and the LOD, culling, batching and render systems. Requires WindowPlugin for
-// the render device.
+// and the LOD, culling, batching and render systems. Requires WindowPlugin and
+// CameraPlugin.
 class RenderPlugin final : public core::IPlugin {
 public:
   void build(core::Engine &engine) override;

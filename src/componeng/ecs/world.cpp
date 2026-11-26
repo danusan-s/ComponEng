@@ -34,8 +34,8 @@ void World::createSystems() {
   m_systemManager.createAll(this);
 }
 
-void World::updateSystems(float deltaTime) {
-  m_systemManager.updateAll(this, deltaTime);
+void World::updateSystems(float deltaTime, SystemRunMode mode) {
+  m_systemManager.updateAll(this, deltaTime, mode);
   m_eventBus.swapBuffers();
 }
 
@@ -53,6 +53,10 @@ renderer::rhi::IDevice &World::getRenderDevice() {
 
 double World::getTime() const {
   return time;
+}
+
+double World::getSimulationTime() const {
+  return simulationTime;
 }
 
 } // namespace componeng::ecs

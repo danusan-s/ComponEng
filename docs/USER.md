@@ -55,11 +55,11 @@ int main() {
 ## Plugins
 
 Everything the engine does comes from a plugin: the window and render device
-(`WindowPlugin`), input, physics, the camera, audio and rendering. `DefaultPlugins`
-adds all of them. Your game is a plugin too, and so is networking if you use it.
-A plugin is a bundle of registrations (components, resources, systems and the
-order between them). It has no per-frame hook: per-frame work is a system the
-plugin registers.
+(`WindowPlugin`), input and runtime desktop bindings, physics, the camera, audio
+and rendering. `DefaultPlugins` adds all of them. Your game is a plugin too, and
+so is networking if you use it. A plugin is a bundle of registrations
+(components, resources, systems and the order between them). It has no per-frame
+hook: per-frame work is a system the plugin registers.
 
 ```cpp
 class MyGame : public componeng::core::IPlugin {
@@ -286,14 +286,20 @@ public:
 
 ### System Groups
 
-Systems are executed in four groups in this order:
+Systems are executed in five groups in this order:
 
 | Group | When | Common Systems |
 |-------|------|----------------|
 | `SystemGroup::PreUpdate` | First | Input processing, networking |
-| `SystemGroup::Simulation` | Second | Physics, AI, game logic |
-| `SystemGroup::Presentation` | Third | Culling, batching, rendering |
+| `SystemGroup::Editor` | Second | Editor tools and scene changes |
+| `SystemGroup::Simulation` | Third | Physics, AI, game logic |
+| `SystemGroup::Presentation` | Fourth | Culling, batching, rendering |
 | `SystemGroup::FrameEnd` | Last | Rolling the frame over (input buffers) |
+
+`Engine::setSystemRunMode(ecs::SystemRunMode::Editor)` skips the Simulation
+group, and `World::simulationTime` then stays put while `World::time` keeps
+advancing. This is how the editor plugin pauses the game without pausing input
+or rendering.
 
 A system never runs before one in an earlier group. Inside a group, systems run in
 registration order unless you constrain them:

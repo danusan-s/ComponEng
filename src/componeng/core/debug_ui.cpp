@@ -51,6 +51,25 @@ void DebugUI::shutdown(ecs::World &world) {
   ImGui::DestroyContext();
 }
 
+bool DebugUI::wantsMouseCapture() {
+  if (!s_frameActive)
+    return false;
+  // WantCaptureMouse also turns true while any mouse button is held, which
+  // would stop a viewport drag as soon as it starts. Ask whether a window is
+  // actually under the cursor instead.
+  return ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow |
+                                ImGuiHoveredFlags_AllowWhenBlockedByPopup |
+                                ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+}
+
+bool DebugUI::wantsKeyboardCapture() {
+  return s_frameActive && ImGui::GetIO().WantCaptureKeyboard;
+}
+
+bool DebugUI::wantsTextInput() {
+  return s_frameActive && ImGui::GetIO().WantTextInput;
+}
+
 void DebugUI::beginFrame(ecs::World &world) {
   world.getRenderDevice().imguiNewFrame();
   ImGui::NewFrame();
@@ -101,6 +120,12 @@ void addText(const std::string &label, const std::string &value) {
   if (!s_frameActive)
     return;
   ImGui::Text("%s: %s", label.c_str(), value.c_str());
+}
+
+bool addButton(const std::string &label) {
+  if (!s_frameActive)
+    return false;
+  return ImGui::Button(label.c_str());
 }
 
 void addValue(const std::string &label, float v) {

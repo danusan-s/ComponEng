@@ -73,6 +73,32 @@ make build
 
 Controls: WASD to move, Space to move up, Shift to move down, Mouse to look, 0 to toggle cursor lock, Escape to quit.
 
+## Running the Editor
+
+```bash
+./build/example/Editor
+```
+
+Open the **Editor** tab and click **Add Cube** to place a cube in front of the
+main camera. The editor runs input, editor, presentation, and frame-end systems;
+simulation systems remain paused.
+
+Editor camera controls:
+
+| Input | Action |
+|-------|--------|
+| Hold right mouse | Look |
+| W / S | Forward / backward |
+| A / D | Strafe |
+| Q / E | Down / up |
+| Shift | Move faster |
+| Mouse wheel | Zoom (dolly along the view direction) |
+| Escape while looking | Release the cursor without closing |
+
+The editor starts with a normal cursor; the runtime bindings (`0` to lock the
+cursor and `Escape` to quit) belong to `RuntimeInputPlugin` and do not run while
+the engine is in editor mode.
+
 ## Tests
 
 GoogleTest unit tests cover ECS core and collision detection. Run from the build directory:
@@ -99,3 +125,4 @@ Deeper architecture notes are in [docs/DESIGN.md](docs/DESIGN.md), and usage doc
 - [x] Multi-threaded system execution (thread pool + parallel queries)
 - [x] Material system with PBR shading
 - [ ] Scene editor
+- [ ] Stable API and expose only the public API for users to build games on top of ComponEng

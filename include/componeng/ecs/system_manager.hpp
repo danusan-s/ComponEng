@@ -41,12 +41,15 @@ inline std::string readableSystemName(const char *mangled) {
 // Groups run in this order every frame. A system never runs before one in an
 // earlier group, so ordering constraints only matter inside a group.
 //   PreUpdate:    input, network
+//   Editor:       editor tools and scene changes
 //   Simulation:   game logic, physics
 //   Presentation: culling, batching, rendering
 //   FrameEnd:     bookkeeping that must see the finished frame
-enum class SystemGroup { PreUpdate, Simulation, Presentation, FrameEnd };
+enum class SystemGroup { PreUpdate, Editor, Simulation, Presentation, FrameEnd };
 
-constexpr size_t NUM_GROUPS = 4;
+enum class SystemRunMode { Runtime, Editor };
+
+constexpr size_t NUM_GROUPS = 5;
 
 using SystemID = size_t;
 
@@ -178,17 +181,27 @@ public:
     }
   }
 
-  void updateAll(World *world, float deltaTime) {
+  void updateAll(World *world, float deltaTime,
+                 SystemRunMode mode = SystemRunMode::Runtime) {
     SystemState state{world, deltaTime};
     buildExecutionOrder();
+    const auto shouldRun = [mode](SystemGroup group) {
+      return mode == SystemRunMode::Editor
+                 ? group != SystemGroup::Simulation
+                 : group != SystemGroup::Editor;
+    };
 #ifdef COMPONENG_DISABLE_PROFILING
     // The timings only feed the profiling panes; skip the clock reads without
     // them.
-    for (auto &record : m_systems)
-      record.system->onUpdate(state);
+    for (auto &record : m_systems) {
+      if (shouldRun(record.group))
+        record.system->onUpdate(state);
+    }
 #else
     using Clock = std::chrono::steady_clock;
     for (auto &record : m_systems) {
+      if (!shouldRun(record.group))
+        continue;
       const auto start = Clock::now();
       record.system->onUpdate(state);
       record.lastUpdateMs =

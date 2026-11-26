@@ -11,7 +11,7 @@ namespace componeng::camera {
 void CameraPlugin::build(core::Engine &engine) {
   ecs::World &world = engine.world();
   world.registerComponents<core::TransformComponent, CameraComponent>();
-  world.registerSystem<CameraSystem>(ecs::SystemGroup::Simulation);
+  world.registerSystem<CameraSystem>(ecs::SystemGroup::Presentation);
 }
 
 void CameraPlugin::ready(ecs::World &world) {

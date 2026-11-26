@@ -5,7 +5,7 @@
 namespace componeng::camera {
 
 /**
- * @brief Simulation-phase system that processes camera movement and mouse look.
+ * @brief Presentation-phase system that updates camera view and projection.
  *
  * Updates the camera entity's TransformComponent and computes the
  * view/projection matrix in CameraComponent.

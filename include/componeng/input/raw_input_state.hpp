@@ -13,6 +13,8 @@ struct RawInputState {
   bool mouseButtons[8] = {false};
   float mouseX = 0.0f;
   float mouseY = 0.0f;
+  float scrollX = 0.0f; // Wheel steps accumulated since the last frame.
+  float scrollY = 0.0f;
 };
 
 } // namespace componeng::input

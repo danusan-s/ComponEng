@@ -20,12 +20,22 @@ installed on your system.
 ```bash
 git clone <repository-url>
 cd ComponEng
-make build          # builds libComponEng.a + the Demo example + tests
+make build          # builds libComponEng.a + Demo/Editor + tests
 ./build/example/Demo
 ```
 
 Controls: WASD + Space/Shift to move, mouse to look, 0 to toggle cursor lock,
 Escape to quit.
+
+The editor starts with a normal cursor:
+
+```bash
+./build/example/Editor
+```
+
+Controls: hold right mouse to look, WASD to fly, Q/E to move down/up, Shift to
+move faster, mouse wheel to zoom (dolly), Escape while looking to release the
+cursor. Runtime bindings (`0` and Escape-to-quit) are skipped in editor mode.
 
 To make your own game, create a new executable target (or add to the example
 folder) that links against `ComponEng` and includes the engine headers:
@@ -204,11 +214,12 @@ void HealthSystem::onUpdate(const componeng::ecs::SystemState& state) {
 
 ### System groups & execution order
 
-Systems run in four groups, in this order:
+Systems run in five groups, in this order:
 
 | Group | Typical systems |
 |-------|-----------------|
 | `PreUpdate` | Input processing, networking |
+| `Editor` | Editor tools and scene changes |
 | `Simulation` | Physics, AI, gameplay logic |
 | `Presentation` | Culling, batching, rendering |
 | `FrameEnd` | Rolling the frame over (input buffers) |
@@ -999,7 +1010,7 @@ componeng::renderer::AssetManager (static)
 componeng::audio::AudioManager
 
 // Systems
-componeng::ecs::ISystem, SystemState, SystemGroup::{PreUpdate,Simulation,Presentation,FrameEnd}
+componeng::ecs::ISystem, SystemState, SystemGroup::{PreUpdate,Editor,Simulation,Presentation,FrameEnd}
 ```
 
 ### Where to find things

@@ -20,8 +20,6 @@ find_package(OpenGL REQUIRED)
 
 # Split first-party from vendored so warning flags can target only our code
 file(GLOB ENGINE_FIRST_PARTY_SOURCES
-    "src/componeng/*.cpp"
-    "src/componeng/*.c"
     "src/componeng/core/*.cpp"
     "src/componeng/renderer/*.cpp"
     "src/componeng/renderer/asset/*.cpp"
@@ -40,6 +38,10 @@ file(GLOB ENGINE_FIRST_PARTY_SOURCES
     "src/componeng/ecs/*.cpp"
     "src/componeng/serialization/*.cpp"
     "src/componeng/utils/*.cpp"
+)
+
+file(GLOB EDITOR_SOURCES
+    "src/componeng/editor/*.cpp"
 )
 
 option(COMPONENG_DEBUG_UI "Show the ImGui debug panels (off: only the FPS window)" ON)
@@ -128,6 +130,19 @@ target_link_libraries(ComponEng
         glslang::glslang
         glslang::SPIRV
         glslang::glslang-default-resource-limits
+)
+
+add_library(ComponEd STATIC
+    src/componeng/editor/editor_plugin.cpp
+    src/componeng/editor/editor_camera_system.cpp
+)
+
+target_include_directories(ComponEd
+    PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+target_link_libraries(ComponEd PUBLIC ComponEng)
+target_compile_options(ComponEd PRIVATE
+    ${COMPONENG_WARNING_FLAGS}
 )
 
 # GLFW must not pull in the system GL header: glad provides the GL API, and only
@@ -222,6 +237,7 @@ set(TEST_SOURCES
     tests/test_broad_phase.cpp
     tests/test_serialization.cpp
     tests/test_math.cpp
+    tests/test_input.cpp
     tests/test_instance_data.cpp
     tests/test_transform_matrix_cache.cpp
     tests/test_render_pipeline.cpp

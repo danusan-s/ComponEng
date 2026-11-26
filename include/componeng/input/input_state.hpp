@@ -20,6 +20,10 @@ struct InputState {
     return !current_state.keys[key] && previous_state.keys[key];
   }
 
+  bool isMouseButtonDown(int button) const {
+    return current_state.mouseButtons[button];
+  }
+
   bool isMouseButtonPressed(int button) const {
     return current_state.mouseButtons[button] &&
            !previous_state.mouseButtons[button];
@@ -36,6 +40,15 @@ struct InputState {
 
   float getMouseDeltaY() const {
     return current_state.mouseY - previous_state.mouseY;
+  }
+
+  /** Wheel steps collected since the last InputBufferSystem frame. */
+  float getScrollX() const {
+    return current_state.scrollX;
+  }
+
+  float getScrollY() const {
+    return current_state.scrollY;
   }
 };
 

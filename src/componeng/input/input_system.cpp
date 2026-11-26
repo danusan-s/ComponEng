@@ -45,6 +45,10 @@ void InputBufferSystem::onUpdate(const ecs::SystemState &state) {
   auto &inputState = state.world->getResource<InputState>();
   auto &actionState = state.world->getResource<ActionState>();
   inputState.previous_state = inputState.current_state;
+  // Scroll is an event, not a held state: the next frame starts at zero and
+  // the window callback fills it again while events are polled.
+  inputState.current_state.scrollX = 0.0f;
+  inputState.current_state.scrollY = 0.0f;
   actionState.swapBuffers();
 }
 

@@ -1,0 +1,75 @@
+#include "componeng/editor/editor_plugin.hpp"
+
+#include "componeng/editor/editor_camera_system.hpp"
+
+#include "componeng/camera/camera_plugin.hpp"
+#include "componeng/camera/main_camera.hpp"
+#include "componeng/core/debug_ui.hpp"
+#include "componeng/core/engine.hpp"
+#include "componeng/core/math/ops.hpp"
+#include "componeng/core/transform_component.hpp"
+#include "componeng/ecs/world.hpp"
+#include "componeng/input/input_plugin.hpp"
+#include "componeng/renderer/component/material_component.hpp"
+#include "componeng/renderer/component/mesh_component.hpp"
+#include "componeng/renderer/render_plugin.hpp"
+
+#include <cmath>
+#include <stdexcept>
+
+namespace componeng::editor {
+namespace {
+
+class EditorSystem final : public componeng::ecs::ISystem {
+public:
+  void onUpdate(const componeng::ecs::SystemState &state) override {
+    if (componeng::core::DebugUI::beginTab("Editor")) {
+      if (componeng::core::DebugUI::addButton("Add Cube")) {
+        addCube(*state.world);
+      }
+    }
+    componeng::core::DebugUI::endTab();
+  }
+
+private:
+  static void addCube(componeng::ecs::World &world) {
+    const componeng::ecs::EntityID cameraEntity =
+        world.getResource<componeng::camera::MainCamera>().entity;
+    const componeng::core::TransformComponent &cameraTransform =
+        world.readComponent<componeng::core::TransformComponent>(cameraEntity);
+
+    const float yaw = componeng::core::radians(cameraTransform.rotation.y);
+    const float pitch = componeng::core::radians(cameraTransform.rotation.x);
+    const componeng::core::Vec3 forward(std::cos(yaw) * std::cos(pitch),
+                                        std::sin(pitch),
+                                        std::sin(yaw) * std::cos(pitch));
+
+    const componeng::ecs::EntityID cube = world.createEntity();
+    world.addComponents(
+        cube,
+        componeng::core::TransformComponent{
+            .position = cameraTransform.position + forward * 5.0f},
+        componeng::renderer::MeshComponent{.meshName = "cube"},
+        componeng::renderer::MaterialComponent{.materialName =
+                                                   "default_diffuse"},
+        componeng::renderer::ColorComponent{
+            .color = componeng::core::Vec4(0.35f, 0.75f, 1.0f, 1.0f)});
+  }
+};
+
+} // namespace
+
+void EditorPlugin::build(componeng::core::Engine &engine) {
+  if constexpr (!componeng::core::DebugUI::kEnabled) {
+    throw std::logic_error("EditorPlugin requires COMPONENG_DEBUG_UI=ON");
+  }
+  engine.require<componeng::input::InputPlugin>();
+  engine.require<componeng::renderer::RenderPlugin>();
+  engine.setSystemRunMode(componeng::ecs::SystemRunMode::Editor);
+  engine.world().registerSystem<EditorSystem>(
+      componeng::ecs::SystemGroup::Editor);
+  engine.world().registerSystem<EditorCameraSystem>(
+      componeng::ecs::SystemGroup::Editor);
+}
+
+} // namespace componeng::editor

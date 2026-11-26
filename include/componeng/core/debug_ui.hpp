@@ -21,6 +21,7 @@ namespace detail {
 // The ImGui-backed implementations, always built (ImGui is always linked).
 // Call them through DebugUI or ProfilerUI, which compile the call away.
 void addText(const std::string &label, const std::string &value);
+bool addButton(const std::string &label);
 void addValue(const std::string &label, float v);
 void addVec3(const std::string &label, const Vec3 &v);
 bool addSection(const std::string &label);
@@ -46,6 +47,11 @@ template <bool Active> struct PanelApi {
   static void addText(const std::string &label, const std::string &value) {
     if constexpr (Active)
       detail::addText(label, value);
+  }
+  static bool addButton(const std::string &label) {
+    if constexpr (Active)
+      return detail::addButton(label);
+    return false;
   }
   static void addValue(const std::string &label, float v) {
     if constexpr (Active)
@@ -122,6 +128,16 @@ public:
   // world holds the device; the window is the one ImGui draws into.
   static void init(ecs::World &world, void *windowHandle);
   static void shutdown(ecs::World &world);
+
+  /** True while the mouse is over an ImGui window, so camera look and scene
+   *  picking can leave clicks to the UI. False outside a frame. */
+  static bool wantsMouseCapture();
+  /** True while ImGui owns the keyboard (navigation or an active widget), so
+   *  game/editor shortcuts do not fire while the UI has focus. */
+  static bool wantsKeyboardCapture();
+  /** True only while a text field is taking typed characters. Use this for
+   *  movement keys, which should keep working after clicking a button. */
+  static bool wantsTextInput();
 
   // Convenience functions to wrap ImGui frame calls
   static void beginFrame(ecs::World &world);

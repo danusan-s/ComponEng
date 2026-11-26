@@ -8,8 +8,8 @@
 
 namespace componeng::core {
 
-// What a normal game wants: WindowPlugin, InputPlugin, PhysicsPlugin,
-// CameraPlugin, AudioPlugin and RenderPlugin, in that order.
+// What a normal game wants: WindowPlugin, InputPlugin, RuntimeInputPlugin,
+// PhysicsPlugin, CameraPlugin, AudioPlugin and RenderPlugin, in that order.
 //
 //   DefaultPlugins plugins;
 //   plugins.window.title = "My game";

@@ -31,6 +31,16 @@ static input::InputState *inputOf(GLFWwindow *window) {
   return &world->getResource<input::InputState>();
 }
 
+static void focusCallback(GLFWwindow *window, int focused) {
+  if (focused)
+    return;
+  ecs::World *world = worldOf(window);
+  if (!world || !world->hasResource<Window>())
+    return;
+  // Do not leave a hidden, locked cursor behind when the user alt-tabs away.
+  world->getResource<Window>().setCursorMode(Window::CursorMode::Normal);
+}
+
 static void framebufferSizeCallback(GLFWwindow *window, int width, int height) {
   ecs::World *world = worldOf(window);
   if (!world)
@@ -40,26 +50,13 @@ static void framebufferSizeCallback(GLFWwindow *window, int width, int height) {
 
 static void keyCallback(GLFWwindow *window, int key, int /*scancode*/,
                         int action, int /*mode*/) {
-  if (!worldOf(window))
-    return;
-
-  if (key == GLFW_KEY_0 && action == GLFW_PRESS) {
-    if (isMouseLocked(window)) {
-      glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
-    } else {
-      glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
-      s_rebaseMouse = true;
-    }
-  }
-
-  if (!isMouseLocked(window))
-    return;
-
   input::InputState *input = inputOf(window);
   if (!input)
     return;
   input::RawInputState &inputState = input->current_state;
 
+  // Keys are recorded whatever the cursor mode is: the runtime plugin needs
+  // its 0/Esc bindings while unlocked, and the editor needs its own controls.
   if (key >= 0 && key < 1024) {
     if (action == GLFW_PRESS) {
       inputState.keys[key] = true;
@@ -67,9 +64,6 @@ static void keyCallback(GLFWwindow *window, int key, int /*scancode*/,
       inputState.keys[key] = false;
     }
   }
-
-  if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS)
-    glfwSetWindowShouldClose(window, true);
 }
 
 static void mouseButtonCallback(GLFWwindow *window, int button, int action,
@@ -79,12 +73,20 @@ static void mouseButtonCallback(GLFWwindow *window, int button, int action,
     return;
   input::RawInputState &inputState = input->current_state;
 
-  if (!isMouseLocked(window))
-    return;
-
+  // Recorded while the cursor is normal too: the editor starts looking on the
+  // right-button press that captures it.
   if (button >= 0 && button < 8) {
     inputState.mouseButtons[button] = (action == GLFW_PRESS);
   }
+}
+
+static void scrollCallback(GLFWwindow *window, double xoffset, double yoffset) {
+  input::InputState *input = inputOf(window);
+  if (!input)
+    return;
+  input::RawInputState &inputState = input->current_state;
+  inputState.scrollX += static_cast<float>(xoffset);
+  inputState.scrollY += static_cast<float>(yoffset);
 }
 
 static void cursorPosCallback(GLFWwindow *window, double xposIn,
@@ -168,12 +170,34 @@ void Window::init(ecs::World &world, int width, int height, const char *title) {
   glfwSetKeyCallback(m_handle, keyCallback);
   glfwSetMouseButtonCallback(m_handle, mouseButtonCallback);
   glfwSetCursorPosCallback(m_handle, cursorPosCallback);
+  glfwSetScrollCallback(m_handle, scrollCallback);
+  glfwSetWindowFocusCallback(m_handle, focusCallback);
   glfwSetFramebufferSizeCallback(m_handle, framebufferSizeCallback);
-  glfwSetInputMode(m_handle, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+  setCursorMode(m_cursorMode);
 
   int framebufferWidth, framebufferHeight;
   glfwGetFramebufferSize(m_handle, &framebufferWidth, &framebufferHeight);
   setViewport(framebufferWidth, framebufferHeight);
+}
+
+void Window::setCursorMode(CursorMode mode) {
+  m_cursorMode = mode;
+  if (!m_handle)
+    return;
+
+  if (mode == CursorMode::Captured) {
+    glfwSetInputMode(m_handle, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+    glfwSetInputMode(m_handle, GLFW_RAW_MOUSE_MOTION,
+                     glfwRawMouseMotionSupported() ? GLFW_TRUE : GLFW_FALSE);
+    s_rebaseMouse = true;
+  } else {
+    glfwSetInputMode(m_handle, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+    glfwSetInputMode(m_handle, GLFW_RAW_MOUSE_MOTION, GLFW_FALSE);
+  }
+}
+
+bool Window::isFocused() const {
+  return m_handle && glfwGetWindowAttrib(m_handle, GLFW_FOCUSED) == GLFW_TRUE;
 }
 
 void Window::setViewport(int w, int h) {

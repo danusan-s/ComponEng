@@ -78,12 +78,15 @@ private:
   }
 
 public:
-  double time = 0.0f;
+  double time = 0.0f;           // Elapsed engine time, including editor ticks.
+  double simulationTime = 0.0f; // Advances only while runtime systems run.
 
   EntityID createEntity();
   void destroyEntity(EntityID entity);
   void createSystems();
-  void updateSystems(float deltaTime);
+  void updateSystems(
+      float deltaTime,
+      SystemRunMode mode = SystemRunMode::Runtime);
   void destroySystems();
   ThreadPool &threadPool();
 
@@ -94,6 +97,7 @@ public:
   }
   renderer::rhi::IDevice &getRenderDevice();
   double getTime() const;
+  double getSimulationTime() const;
 
   template <typename T> void registerComponent() {
     m_componentRegistry.registerComponent<T>();

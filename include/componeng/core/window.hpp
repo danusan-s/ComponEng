@@ -18,9 +18,14 @@ namespace componeng::core {
  */
 class Window {
 public:
+  /** How the cursor behaves while the window has focus. Runtime games capture
+   *  it; the editor keeps it normal and captures only while looking. */
+  enum class CursorMode { Normal, Captured };
+
   // Initialize GLFW, create window and OpenGL context, set up input callbacks.
   // The world must hold the render device, and stay put while the window lives
   // (the callbacks point at it); input goes to its InputState if it has one.
+  // Starts in CursorMode::Normal.
   void init(ecs::World &world, int width, int height, const char *title);
 
   // Clean up GLFW resources and destroy window
@@ -30,6 +35,14 @@ public:
   bool shouldClose() const;
   void swapBuffers();
   void pollEvents();
+
+  // Safe before init(): the mode is stored and applied when the window opens.
+  void setCursorMode(CursorMode mode);
+  CursorMode cursorMode() const {
+    return m_cursorMode;
+  }
+
+  bool isFocused() const;
 
   GLFWwindow *getHandle() const {
     return m_handle;
@@ -41,6 +54,7 @@ public:
 private:
   GLFWwindow *m_handle = nullptr;
   componeng::renderer::rhi::IDevice *m_renderDevice = nullptr;
+  CursorMode m_cursorMode = CursorMode::Normal;
   int m_width = 0;
   int m_height = 0;
 };

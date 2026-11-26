@@ -1,5 +1,7 @@
 #include "componeng/renderer/render_plugin.hpp"
 
+#include "componeng/camera/camera_plugin.hpp"
+#include "componeng/camera/camera_system.hpp"
 #include "componeng/core/engine.hpp"
 #include "componeng/core/transform_component.hpp"
 #include "componeng/core/window_plugin.hpp"
@@ -25,6 +27,7 @@ namespace componeng::renderer {
 
 void RenderPlugin::build(core::Engine &engine) {
   engine.require<core::WindowPlugin>();
+  engine.require<camera::CameraPlugin>();
   ecs::World &world = engine.world();
 
   world.registerComponents<core::TransformComponent, MeshComponent,
@@ -37,6 +40,7 @@ void RenderPlugin::build(core::Engine &engine) {
 
   // LOD first: culling tests the bounds of whichever mesh LOD selected.
   world.registerSystem<LodSystem>(ecs::SystemGroup::Presentation);
+  world.addSystemDependencies<LodSystem, camera::CameraSystem>();
   world.registerSystem<CullingSystem>(ecs::SystemGroup::Presentation);
   world.addSystemDependencies<CullingSystem, LodSystem>();
   world.registerSystem<BatchingSystem>(ecs::SystemGroup::Presentation);

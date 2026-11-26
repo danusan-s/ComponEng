@@ -1,5 +1,6 @@
 #include "player_controller.hpp"
 
+#include "componeng/camera/camera_math.hpp"
 #include "componeng/camera/main_camera.hpp"
 #include "componeng/core/transform_component.hpp"
 #include "componeng/ecs/world.hpp"
@@ -13,29 +14,12 @@ static constexpr float DEFAULT_MOVE_SPEED = 100.0f;
 static constexpr float MOUSE_SENSITIVITY = 0.05f;
 static constexpr float PITCH_LIMIT = 89.0f;
 
-static void getCameraVectors(const core::TransformComponent &transform,
-                             core::Vec3 &front, core::Vec3 &right,
-                             core::Vec3 &up) {
-  float cosYaw = cos(core::radians(transform.rotation.y));
-  float sinYaw = sin(core::radians(transform.rotation.y));
-  float cosPitch = cos(core::radians(transform.rotation.x));
-  float sinPitch = sin(core::radians(transform.rotation.x));
-
-  front.x = cosYaw * cosPitch;
-  front.y = sinPitch;
-  front.z = sinYaw * cosPitch;
-  front = normalize(front);
-
-  right = normalize(cross(front, core::Vec3(0.0f, 1.0f, 0.0f)));
-  up = normalize(cross(right, front));
-}
-
 static void processKeyboardInput(core::TransformComponent &transform,
                                  input::ActionState &actions, float deltaTime,
                                  float speed) {
   float velocity = speed * deltaTime;
   core::Vec3 front, right, up;
-  getCameraVectors(transform, front, right, up);
+  camera::viewVectors(transform, front, right, up);
 
   if (actions.down(input::Action::Sprint))
     velocity *= 2.0f;

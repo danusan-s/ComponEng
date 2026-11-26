@@ -40,6 +40,7 @@ its own it is a bare world; everything else is a plugin (`IPlugin`):
 
 - **WindowPlugin**: GLFW window, the render device, ImGui, and the windowed main loop (becomes the engine's runner)
 - **InputPlugin**: `InputState`/`ActionState`, `InputSystem` (PreUpdate), `InputBufferSystem` (FrameEnd)
+- **RuntimeInputPlugin**: desktop bindings in the Simulation group (`0` locks/unlocks the cursor, `Escape` exits), so editor mode does not inherit them
 - **PhysicsPlugin**, **CameraPlugin**, **AudioPlugin**: their components, resources and systems
 - **RenderPlugin**: mesh/material/light components, the `AssetManager` with the built-in assets, and the LOD, culling, batching and render systems. Requires `WindowPlugin`
 - **DefaultPlugins**: all of the above, with per-plugin `disable<>()` and `window` config
@@ -314,6 +315,7 @@ struct SystemState {
 ```cpp
 enum class SystemGroup {
     PreUpdate,     // Runs first, e.g., InputSystem, networking
+    Editor,        // Editor tools and scene changes, skipped at runtime
     Simulation,    // Physics, logic, e.g., CameraSystem, PhysicsSystem
     Presentation,  // Culling, batching, rendering, e.g., RenderSystem
     FrameEnd       // Rolls the frame over, e.g., InputBufferSystem
