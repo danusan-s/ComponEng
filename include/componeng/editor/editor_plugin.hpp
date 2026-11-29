@@ -4,7 +4,7 @@
 
 namespace componeng::editor {
 
-// Adds a small in-app scene editor and selects editor system execution mode.
+// Adds the camera and UI tools of the standalone scene editor.
 class EditorPlugin final : public componeng::core::IPlugin {
 public:
   void build(componeng::core::Engine &engine) override;

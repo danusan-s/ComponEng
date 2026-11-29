@@ -34,8 +34,8 @@ void World::createSystems() {
   m_systemManager.createAll(this);
 }
 
-void World::updateSystems(float deltaTime, SystemRunMode mode) {
-  m_systemManager.updateAll(this, deltaTime, mode);
+void World::updateSystems(float deltaTime) {
+  m_systemManager.updateAll(this, deltaTime);
   m_eventBus.swapBuffers();
 }
 

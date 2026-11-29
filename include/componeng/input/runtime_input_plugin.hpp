@@ -6,7 +6,7 @@ namespace componeng::input {
 
 // Desktop runtime bindings: captures the cursor on the first simulation frame,
 // 0 toggles capture, and Esc asks the engine to exit. The system lives in the
-// Simulation group, which editor mode skips, so an editor gets neither binding.
+// Simulation group, so an editor app simply omits this plugin.
 class RuntimeInputPlugin final : public core::IPlugin {
 public:
   void build(core::Engine &engine) override;

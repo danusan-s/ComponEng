@@ -5,8 +5,8 @@
 namespace componeng::editor {
 
 /** Free-fly viewport camera. RMB looks, WASD moves, Q/E goes down/up, Shift
- *  boosts, and the wheel changes speed. Runs in the Editor group, so it never
- *  fights the runtime player controller. */
+ *  boosts, and the wheel changes speed. The editor app has no gameplay systems,
+ *  so this owns the main camera. */
 class EditorCameraSystem final : public componeng::ecs::ISystem {
 public:
   void onUpdate(const componeng::ecs::SystemState &state) override;

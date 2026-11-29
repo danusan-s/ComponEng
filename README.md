@@ -80,8 +80,9 @@ Controls: WASD to move, Space to move up, Shift to move down, Mouse to look, 0 t
 ```
 
 Open the **Editor** tab and click **Add Cube** to place a cube in front of the
-main camera. The editor runs input, editor, presentation, and frame-end systems;
-simulation systems remain paused.
+main camera. The editor runs input, its own simulation systems, presentation,
+and frame-end systems. It is a standalone scene-composition app: the scenes it
+writes can be loaded by a game.
 
 Editor camera controls:
 
@@ -95,9 +96,7 @@ Editor camera controls:
 | Mouse wheel | Zoom (dolly along the view direction) |
 | Escape while looking | Release the cursor without closing |
 
-The editor starts with a normal cursor; the runtime bindings (`0` to lock the
-cursor and `Escape` to quit) belong to `RuntimeInputPlugin` and do not run while
-the engine is in editor mode.
+The editor starts with a normal cursor and has no gameplay bindings.
 
 ## Tests
 

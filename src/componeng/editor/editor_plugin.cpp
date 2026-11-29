@@ -65,11 +65,10 @@ void EditorPlugin::build(componeng::core::Engine &engine) {
   }
   engine.require<componeng::input::InputPlugin>();
   engine.require<componeng::renderer::RenderPlugin>();
-  engine.setSystemRunMode(componeng::ecs::SystemRunMode::Editor);
   engine.world().registerSystem<EditorSystem>(
-      componeng::ecs::SystemGroup::Editor);
+      componeng::ecs::SystemGroup::Simulation);
   engine.world().registerSystem<EditorCameraSystem>(
-      componeng::ecs::SystemGroup::Editor);
+      componeng::ecs::SystemGroup::Simulation);
 }
 
 } // namespace componeng::editor

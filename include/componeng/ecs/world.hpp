@@ -78,15 +78,13 @@ private:
   }
 
 public:
-  double time = 0.0f;           // Elapsed engine time, including editor ticks.
-  double simulationTime = 0.0f; // Advances only while runtime systems run.
+  double time = 0.0f;           // Elapsed engine time.
+  double simulationTime = 0.0f; // Elapsed time passed to update().
 
   EntityID createEntity();
   void destroyEntity(EntityID entity);
   void createSystems();
-  void updateSystems(
-      float deltaTime,
-      SystemRunMode mode = SystemRunMode::Runtime);
+  void updateSystems(float deltaTime);
   void destroySystems();
   ThreadPool &threadPool();
 

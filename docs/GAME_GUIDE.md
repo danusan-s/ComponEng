@@ -35,7 +35,8 @@ The editor starts with a normal cursor:
 
 Controls: hold right mouse to look, WASD to fly, Q/E to move down/up, Shift to
 move faster, mouse wheel to zoom (dolly), Escape while looking to release the
-cursor. Runtime bindings (`0` and Escape-to-quit) are skipped in editor mode.
+cursor. It is a standalone scene-composition app; the scenes it writes can be
+loaded by a game.
 
 To make your own game, create a new executable target (or add to the example
 folder) that links against `ComponEng` and includes the engine headers:
@@ -214,13 +215,12 @@ void HealthSystem::onUpdate(const componeng::ecs::SystemState& state) {
 
 ### System groups & execution order
 
-Systems run in five groups, in this order:
+Systems run in four groups, in this order:
 
 | Group | Typical systems |
 |-------|-----------------|
 | `PreUpdate` | Input processing, networking |
-| `Editor` | Editor tools and scene changes |
-| `Simulation` | Physics, AI, gameplay logic |
+| `Simulation` | Physics, AI, gameplay logic, editor tools |
 | `Presentation` | Culling, batching, rendering |
 | `FrameEnd` | Rolling the frame over (input buffers) |
 

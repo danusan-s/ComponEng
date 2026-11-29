@@ -94,15 +94,9 @@ public:
     m_runner = std::move(runner);
   }
 
-  // Selects which system groups update(). Runtime is the default.
-  void setSystemRunMode(ecs::SystemRunMode mode) {
-    m_systemRunMode = mode;
-  }
-
   // Runs every plugin's ready(), then creates the systems.
   void initialize();
-  // One frame: advances elapsed time, runtime simulation time when enabled,
-  // and the selected system groups.
+  // One frame: advances the clocks and updates every system in group order.
   void update(double deltaTime);
   // Destroys the systems, then cleans the plugins up in reverse order. Safe to
   // call twice; the destructor calls it.
@@ -128,7 +122,6 @@ private:
   std::vector<std::string> m_pluginNames;
   std::unordered_map<std::type_index, PluginState> m_pluginStates;
   Runner m_runner;
-  ecs::SystemRunMode m_systemRunMode = ecs::SystemRunMode::Runtime;
   bool m_initialized = false;
 };
 

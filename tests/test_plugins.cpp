@@ -33,7 +33,6 @@ using A = Marker<1>;
 using B = Marker<2>;
 using C = Marker<3>;
 using D = Marker<4>;
-using E = Marker<5>;
 
 std::string joined(const std::vector<std::string> &log, const char *prefix) {
   std::string out;
@@ -74,28 +73,6 @@ TEST_F(Scheduler, GroupsRunInOrderWhateverTheRegistrationOrder) {
   engine.initialize();
   engine.update(0.1);
   EXPECT_EQ(joined(g_log, "update"), "3421");
-}
-
-TEST_F(Scheduler, EditorModeRunsEditorAndPresentationWithoutSimulation) {
-  Engine engine;
-  engine.world().registerSystem<A>(SystemGroup::PreUpdate);
-  engine.world().registerSystem<B>(SystemGroup::Editor);
-  engine.world().registerSystem<C>(SystemGroup::Simulation);
-  engine.world().registerSystem<D>(SystemGroup::Presentation);
-  engine.world().registerSystem<E>(SystemGroup::FrameEnd);
-  engine.setSystemRunMode(SystemRunMode::Editor);
-  engine.initialize();
-
-  engine.update(0.1);
-  EXPECT_EQ(joined(g_log, "update"), "1245");
-  EXPECT_NEAR(engine.world().time, 0.1, 1e-9);
-  EXPECT_DOUBLE_EQ(engine.world().simulationTime, 0.0);
-
-  engine.setSystemRunMode(SystemRunMode::Runtime);
-  engine.update(0.2);
-  EXPECT_EQ(joined(g_log, "update"), "12451345");
-  EXPECT_NEAR(engine.world().time, 0.3, 1e-9);
-  EXPECT_NEAR(engine.world().simulationTime, 0.2, 1e-9);
 }
 
 TEST_F(Scheduler, DependenciesMayBeAddedBeforeTheSystemExists) {

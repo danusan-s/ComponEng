@@ -74,10 +74,8 @@ void Engine::update(double deltaTime) {
     throw std::logic_error("Engine::update before initialize");
   }
   m_world->time += deltaTime;
-  if (m_systemRunMode == ecs::SystemRunMode::Runtime) {
-    m_world->simulationTime += deltaTime;
-  }
-  m_world->updateSystems(static_cast<float>(deltaTime), m_systemRunMode);
+  m_world->simulationTime += deltaTime;
+  m_world->updateSystems(static_cast<float>(deltaTime));
 }
 
 void Engine::shutdown() {

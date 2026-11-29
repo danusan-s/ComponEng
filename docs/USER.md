@@ -286,20 +286,18 @@ public:
 
 ### System Groups
 
-Systems are executed in five groups in this order:
+Systems are executed in four groups in this order:
 
 | Group | When | Common Systems |
 |-------|------|----------------|
 | `SystemGroup::PreUpdate` | First | Input processing, networking |
-| `SystemGroup::Editor` | Second | Editor tools and scene changes |
-| `SystemGroup::Simulation` | Third | Physics, AI, game logic |
-| `SystemGroup::Presentation` | Fourth | Culling, batching, rendering |
+| `SystemGroup::Simulation` | Second | Physics, AI, game logic, editor tools |
+| `SystemGroup::Presentation` | Third | Culling, batching, rendering |
 | `SystemGroup::FrameEnd` | Last | Rolling the frame over (input buffers) |
 
-`Engine::setSystemRunMode(ecs::SystemRunMode::Editor)` skips the Simulation
-group, and `World::simulationTime` then stays put while `World::time` keeps
-advancing. This is how the editor plugin pauses the game without pausing input
-or rendering.
+Every group runs every frame. An app decides which behaviour it has by choosing
+plugins: the editor app omits the gameplay plugins it does not want, rather than
+switching groups off globally.
 
 A system never runs before one in an earlier group. Inside a group, systems run in
 registration order unless you constrain them:
