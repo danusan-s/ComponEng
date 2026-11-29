@@ -677,7 +677,6 @@ include/componeng/
 │   ├── default_plugins.hpp
 │   ├── scene.hpp
 │   ├── types.hpp
-│   ├── window.hpp
 │   ├── debug_ui.hpp
 │   ├── raw_input_state.hpp
 │   └── (utils/)
@@ -719,6 +718,10 @@ include/componeng/
 │   ├── input_state.hpp
 │   ├── main_camera.hpp
 │   └── resource_manager.hpp
+├── window/
+│   ├── window.hpp
+│   ├── window_plugin.hpp
+│   └── frame_timings.hpp
 └── systems/
     ├── camera_system.hpp
     └── input_system.hpp

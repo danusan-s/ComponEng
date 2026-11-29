@@ -1,10 +1,10 @@
-#include "componeng/core/window_plugin.hpp"
+#include "componeng/window/window_plugin.hpp"
 
 #include "componeng/core/debug_ui.hpp"
 #include "componeng/core/engine.hpp"
 #include "componeng/core/profiling.hpp"
-#include "componeng/core/window.hpp"
 #include "componeng/renderer/asset_manager.hpp"
+#include "componeng/window/window.hpp"
 #ifdef COMPONENG_VULKAN
 #include "componeng/renderer/backend/vulkan/vk_device.hpp"
 #else
@@ -13,14 +13,14 @@
 #include "componeng/resources/render_settings.hpp"
 #include "componeng/resources/render_stats.hpp"
 #include "componeng/utils/logger.hpp"
-#include "frame_timings.hpp"
+#include "componeng/window/frame_timings.hpp"
 
 #include <GLFW/glfw3.h>
 
 #include <chrono>
 #include <cmath>
 
-namespace componeng::core {
+namespace componeng::window {
 namespace {
 
 // The "Render Options" tab contains renderer settings. They are plain fields
@@ -29,29 +29,30 @@ void showSettingsTab(ecs::World &world) {
   if (!world.hasResource<resources::RenderSettings>()) {
     return;
   }
-  if (DebugUI::beginTab("Render Options")) {
+  if (core::DebugUI::beginTab("Render Options")) {
     auto &settings = world.getResource<resources::RenderSettings>();
     bool fxaa = settings.antiAliasing == resources::AntiAliasing::Fxaa;
-    if (DebugUI::addCheckbox("FXAA", &fxaa)) {
+    if (core::DebugUI::addCheckbox("FXAA", &fxaa)) {
       settings.antiAliasing =
           fxaa ? resources::AntiAliasing::Fxaa : resources::AntiAliasing::None;
     }
-    DebugUI::addCheckbox("Depth pre-pass", &settings.depthPrepass);
+    core::DebugUI::addCheckbox("Depth pre-pass", &settings.depthPrepass);
     // Quantised so dragging remakes the scene target a few times, not on
     // every frame.
     float scale = settings.renderScale;
-    DebugUI::addSlider("Render scale", &scale, 0.25f, 2.0f);
+    core::DebugUI::addSlider("Render scale", &scale, 0.25f, 2.0f);
     settings.renderScale = std::round(scale * 20.0f) / 20.0f;
-    DebugUI::addCheckbox("LOD dithering", &settings.lodDither);
-    DebugUI::addSlider("LOD fade (s)", &settings.lodFadeSeconds, 0.0f, 2.0f);
+    core::DebugUI::addCheckbox("LOD dithering", &settings.lodDither);
+    core::DebugUI::addSlider("LOD fade (s)", &settings.lodFadeSeconds, 0.0f,
+                             2.0f);
   }
-  DebugUI::endTab();
+  core::DebugUI::endTab();
 }
 
-void windowedLoop(Engine &engine) {
+void windowedLoop(core::Engine &engine) {
   ecs::World &world = engine.world();
   Window &window = world.getResource<Window>();
-  EngineControl &control = world.getResource<EngineControl>();
+  core::EngineControl &control = world.getResource<core::EngineControl>();
 
   double deltaTime = 0.0;
   double accumulator = 0.0;
@@ -88,17 +89,17 @@ void windowedLoop(Engine &engine) {
     // False skips drawing this frame (a minimised window); the game still
     // updates.
     device.beginFrame();
-    DebugUI::beginFrame(world);
-    if constexpr (Profiling::kEnabled)
+    core::DebugUI::beginFrame(world);
+    if constexpr (core::Profiling::kEnabled)
       device.beginGpuTimer();
     engine.update(deltaTime);
-    DebugUI::showFps(static_cast<float>(1.0 / deltaTime),
-                     static_cast<float>(avgFPS));
-    if constexpr (Profiling::kEnabled)
+    core::DebugUI::showFps(static_cast<float>(1.0 / deltaTime),
+                           static_cast<float>(avgFPS));
+    if constexpr (core::Profiling::kEnabled)
       timings.show();
     showSettingsTab(world);
-    DebugUI::endFrame(world);
-    if constexpr (Profiling::kEnabled)
+    core::DebugUI::endFrame(world);
+    if constexpr (core::Profiling::kEnabled)
       device.endGpuTimer();
 
     const auto cpuEnd = Clock::now();
@@ -106,7 +107,7 @@ void windowedLoop(Engine &engine) {
     window.pollEvents();
 
     device.checkErrors();
-    if constexpr (Profiling::kEnabled) {
+    if constexpr (core::Profiling::kEnabled) {
       const resources::RenderStats *renderStats =
           world.hasResource<resources::RenderStats>()
               ? &world.getResource<resources::RenderStats>()
@@ -120,7 +121,7 @@ void windowedLoop(Engine &engine) {
 
 } // namespace
 
-void WindowPlugin::build(Engine &engine) {
+void WindowPlugin::build(core::Engine &engine) {
   ecs::World &world = engine.world();
   std::unique_ptr<renderer::rhi::IDevice> renderDevice =
 #ifdef COMPONENG_VULKAN
@@ -138,12 +139,12 @@ void WindowPlugin::ready(ecs::World &world) {
   Window &window = world.getResource<Window>();
   window.init(world, width, height, title.c_str());
   LOG_INFO("Initialized render device");
-  DebugUI::init(world, window.getHandle());
+  core::DebugUI::init(world, window.getHandle());
 }
 
 void WindowPlugin::cleanup(ecs::World &world) {
-  DebugUI::shutdown(world);
+  core::DebugUI::shutdown(world);
   world.getResource<Window>().shutdown();
 }
 
-} // namespace componeng::core
+} // namespace componeng::window

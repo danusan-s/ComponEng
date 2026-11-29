@@ -7,7 +7,7 @@ namespace componeng::ecs {
 class World;
 }
 
-namespace componeng::core {
+namespace componeng::window {
 
 /**
  * @brief Abstraction over GLFW window management and OpenGL context setup.
@@ -59,4 +59,4 @@ private:
   int m_height = 0;
 };
 
-} // namespace componeng::core
+} // namespace componeng::window

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "componeng/core/plugin.hpp"
-#include "componeng/core/window_plugin.hpp"
+#include "componeng/window/window_plugin.hpp"
 
 #include <typeindex>
 #include <vector>
@@ -21,7 +21,7 @@ namespace componeng::core {
 // RenderPlugin requires it, and gets a default one.
 class DefaultPlugins final : public IPlugin {
 public:
-  WindowPlugin window;
+  window::WindowPlugin window;
 
   template <typename P> DefaultPlugins &disable() {
     m_disabled.push_back(typeid(P));

@@ -4,7 +4,7 @@
 
 #include <string>
 
-namespace componeng::core {
+namespace componeng::window {
 
 // The platform: a GLFW window, the render device it draws with, the debug UI,
 // and the frame loop that polls the window and swaps buffers (it becomes the
@@ -12,15 +12,15 @@ namespace componeng::core {
 // there is one.
 //
 // Everything else that draws (RenderPlugin) requires this.
-class WindowPlugin final : public IPlugin {
+class WindowPlugin final : public core::IPlugin {
 public:
   std::string title = "ECS Game";
   int width = 1280;
   int height = 720;
 
-  void build(Engine &engine) override;
+  void build(core::Engine &engine) override;
   void ready(ecs::World &world) override;
   void cleanup(ecs::World &world) override;
 };
 
-} // namespace componeng::core
+} // namespace componeng::window

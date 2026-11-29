@@ -4,7 +4,6 @@
 #include "componeng/camera/camera_system.hpp"
 #include "componeng/core/engine.hpp"
 #include "componeng/core/transform_component.hpp"
-#include "componeng/core/window_plugin.hpp"
 #include "componeng/renderer/asset/diffuse.hpp"
 #include "componeng/renderer/asset/pbr.hpp"
 #include "componeng/renderer/asset_manager.hpp"
@@ -22,11 +21,12 @@
 #include "componeng/resources/render_settings.hpp"
 #include "componeng/utils/logger.hpp"
 #include "componeng/utils/utils.hpp"
+#include "componeng/window/window_plugin.hpp"
 
 namespace componeng::renderer {
 
 void RenderPlugin::build(core::Engine &engine) {
-  engine.require<core::WindowPlugin>();
+  engine.require<window::WindowPlugin>();
   engine.require<camera::CameraPlugin>();
   ecs::World &world = engine.world();
 

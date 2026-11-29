@@ -1017,8 +1017,9 @@ componeng::ecs::ISystem, SystemState, SystemGroup::{PreUpdate,Editor,Simulation,
 
 ```
 include/componeng/
-├── core/              engine.hpp, plugin.hpp, default_plugins.hpp, transform_component.hpp, types.hpp, window.hpp
+├── core/              engine.hpp, plugin.hpp, default_plugins.hpp, transform_component.hpp, types.hpp
 ├── ecs/               world.hpp, system.hpp, query.hpp, scene_serializer.hpp
+├── window/            window.hpp, window_plugin.hpp, frame_timings.hpp
 ├── components/        (builtin components)
 ├── renderer/          asset_manager.hpp, render_system.hpp,
 │   ├── component/     material_component.hpp, mesh_component.hpp, light_component.hpp

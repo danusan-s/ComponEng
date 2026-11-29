@@ -1,4 +1,4 @@
-#include "componeng/core/window.hpp"
+#include "componeng/window/window.hpp"
 
 #include "componeng/ecs/world.hpp"
 #include "componeng/input/input_state.hpp"
@@ -6,7 +6,7 @@
 #include "componeng/utils/logger.hpp"
 #include <GLFW/glfw3.h>
 
-namespace componeng::core {
+namespace componeng::window {
 
 // While the cursor is unlocked the position callback ignores movement, so the
 // stored mouseX/Y go stale; when the cursor locks again its first event reports
@@ -240,4 +240,4 @@ void Window::pollEvents() {
   glfwPollEvents();
 }
 
-} // namespace componeng::core
+} // namespace componeng::window

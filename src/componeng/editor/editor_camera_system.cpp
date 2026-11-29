@@ -4,9 +4,9 @@
 #include "componeng/camera/main_camera.hpp"
 #include "componeng/core/debug_ui.hpp"
 #include "componeng/core/transform_component.hpp"
-#include "componeng/core/window.hpp"
 #include "componeng/ecs/world.hpp"
 #include "componeng/input/input_state.hpp"
+#include "componeng/window/window.hpp"
 
 #include <GLFW/glfw3.h>
 
@@ -27,8 +27,8 @@ constexpr float kZoomPerNotch = 0.2f;
 } // namespace
 
 void EditorCameraSystem::onUpdate(const componeng::ecs::SystemState &state) {
-  componeng::core::Window &window =
-      state.world->getResource<componeng::core::Window>();
+  componeng::window::Window &window =
+      state.world->getResource<componeng::window::Window>();
   componeng::input::InputState &input =
       state.world->getResource<componeng::input::InputState>();
 
@@ -36,33 +36,33 @@ void EditorCameraSystem::onUpdate(const componeng::ecs::SystemState &state) {
 
   // Leaving runtime mode can leave the cursor captured. The editor only wants
   // it while the right button is down.
-  if (window.cursorMode() == componeng::core::Window::CursorMode::Captured &&
+  if (window.cursorMode() == componeng::window::Window::CursorMode::Captured &&
       !m_looking && !input.isMouseButtonDown(GLFW_MOUSE_BUTTON_RIGHT)) {
-    window.setCursorMode(componeng::core::Window::CursorMode::Normal);
+    window.setCursorMode(componeng::window::Window::CursorMode::Normal);
   }
 
   if (input.isMouseButtonPressed(GLFW_MOUSE_BUTTON_RIGHT) && !overUi) {
-    window.setCursorMode(componeng::core::Window::CursorMode::Captured);
+    window.setCursorMode(componeng::window::Window::CursorMode::Captured);
     m_looking = true;
   }
 
   if (input.isMouseButtonReleased(GLFW_MOUSE_BUTTON_RIGHT)) {
     if (m_looking) {
-      window.setCursorMode(componeng::core::Window::CursorMode::Normal);
+      window.setCursorMode(componeng::window::Window::CursorMode::Normal);
       m_looking = false;
     }
   }
 
   // Esc cancels a look without closing the editor.
   if (m_looking && input.isKeyPressed(GLFW_KEY_ESCAPE)) {
-    window.setCursorMode(componeng::core::Window::CursorMode::Normal);
+    window.setCursorMode(componeng::window::Window::CursorMode::Normal);
     m_looking = false;
   }
 
   // A lost focus or an external mode switch can drop the capture behind our
   // back; stop applying deltas until the next press.
   if (m_looking &&
-      window.cursorMode() != componeng::core::Window::CursorMode::Captured) {
+      window.cursorMode() != componeng::window::Window::CursorMode::Captured) {
     m_looking = false;
   }
 
@@ -117,9 +117,9 @@ void EditorCameraSystem::onUpdate(const componeng::ecs::SystemState &state) {
 }
 
 void EditorCameraSystem::onDestroy(const componeng::ecs::SystemState &state) {
-  if (state.world->hasResource<componeng::core::Window>()) {
-    state.world->getResource<componeng::core::Window>().setCursorMode(
-        componeng::core::Window::CursorMode::Normal);
+  if (state.world->hasResource<componeng::window::Window>()) {
+    state.world->getResource<componeng::window::Window>().setCursorMode(
+        componeng::window::Window::CursorMode::Normal);
   }
 }
 

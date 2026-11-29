@@ -1,7 +1,6 @@
 #pragma once
 
 #include "componeng/core/debug_ui.hpp"
-#include "componeng/core/string_interner.hpp"
 #include "componeng/ecs/world.hpp"
 #include "componeng/renderer/asset_manager.hpp"
 #include "componeng/renderer/backend/api/pass_id.hpp"
@@ -13,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace componeng::core {
+namespace componeng::window {
 
 /**
  * Averages samples over a window and shows the last completed average.
@@ -98,16 +97,17 @@ public:
     }
 
     if (assets) {
-      assets->forEachShader([&](Name name, const renderer::Shader &shader) {
-        auto it = std::find_if(
-            m_shaders.begin(), m_shaders.end(),
-            [&](const SystemTime &s) { return s.name == name.c_str(); });
-        if (it == m_shaders.end()) {
-          m_shaders.push_back({name.c_str(), {}});
-          it = m_shaders.end() - 1;
-        }
-        it->ms.add(shader.lastGpuTimeMs());
-      });
+      assets->forEachShader(
+          [&](core::Name name, const renderer::Shader &shader) {
+            auto it = std::find_if(
+                m_shaders.begin(), m_shaders.end(),
+                [&](const SystemTime &s) { return s.name == name.c_str(); });
+            if (it == m_shaders.end()) {
+              m_shaders.push_back({name.c_str(), {}});
+              it = m_shaders.end() - 1;
+            }
+            it->ms.add(shader.lastGpuTimeMs());
+          });
     }
 
     std::size_t i = 0;
@@ -142,28 +142,30 @@ public:
   }
 
   void show() const {
-    if (ProfilerUI::beginTab("Frame (ms)")) {
-      ProfilerUI::addValue("CPU frame", static_cast<float>(m_cpu.value));
+    if (core::ProfilerUI::beginTab("Frame (ms)")) {
+      core::ProfilerUI::addValue("CPU frame", static_cast<float>(m_cpu.value));
       if (m_gpu.value >= 0.0)
-        ProfilerUI::addValue("GPU frame", static_cast<float>(m_gpu.value));
+        core::ProfilerUI::addValue("GPU frame",
+                                   static_cast<float>(m_gpu.value));
       else
-        ProfilerUI::addText("GPU frame", "n/a");
-      ProfilerUI::addValue("Swap + events", static_cast<float>(m_swap.value));
+        core::ProfilerUI::addText("GPU frame", "n/a");
+      core::ProfilerUI::addValue("Swap + events",
+                                 static_cast<float>(m_swap.value));
 
-      if (ProfilerUI::addSection("System CPU (ms), slowest first"))
+      if (core::ProfilerUI::addSection("System CPU (ms), slowest first"))
         showSorted(m_systems);
     }
-    ProfilerUI::endTab();
+    core::ProfilerUI::endTab();
 
-    if (ProfilerUI::beginTab("Render passes"))
+    if (core::ProfilerUI::beginTab("Render passes"))
       showPasses();
-    ProfilerUI::endTab();
+    core::ProfilerUI::endTab();
 
-    if (ProfilerUI::beginTab("Shaders")) {
-      ProfilerUI::addText("Shader GPU (ms)", "slowest first");
+    if (core::ProfilerUI::beginTab("Shaders")) {
+      core::ProfilerUI::addText("Shader GPU (ms)", "slowest first");
       showSorted(m_shaders);
     }
-    ProfilerUI::endTab();
+    core::ProfilerUI::endTab();
   }
 
 private:
@@ -226,7 +228,7 @@ private:
       instances += t.instances.value;
       triangles += t.triangles.value;
       binds += t.shaderBinds.value;
-      ProfilerUI::addText(
+      core::ProfilerUI::addText(
           renderer::api::passName(static_cast<renderer::api::PassId>(i)),
           "GPU " + ms(t.gpu.value) + " | CPU " + ms(t.cpu.value) + " | " +
               count(t.draws.value) + " draws | " + count(t.instances.value) +
@@ -235,15 +237,15 @@ private:
     }
     if (!any)
       return;
-    ProfilerUI::addText("All passes",
-                        "GPU " + ms(gpuKnown ? gpuSum : -1.0) + " | CPU " +
-                            ms(cpuSum) + " | " + count(draws) + " draws | " +
-                            count(instances) + " inst | " + count(triangles) +
-                            " tris | " + count(binds) + " shaders");
+    core::ProfilerUI::addText(
+        "All passes", "GPU " + ms(gpuKnown ? gpuSum : -1.0) + " | CPU " +
+                          ms(cpuSum) + " | " + count(draws) + " draws | " +
+                          count(instances) + " inst | " + count(triangles) +
+                          " tris | " + count(binds) + " shaders");
     if (m_uploadMs.value >= 0.0)
-      ProfilerUI::addText("Instance upload",
-                          "CPU " + ms(m_uploadMs.value) + " | " +
-                              count(m_uploadBytes.value / 1024.0) + " KiB");
+      core::ProfilerUI::addText(
+          "Instance upload", "CPU " + ms(m_uploadMs.value) + " | " +
+                                 count(m_uploadBytes.value / 1024.0) + " KiB");
   }
 
   static void showSorted(const std::vector<SystemTime> &times) {
@@ -258,7 +260,7 @@ private:
                 return a->ms.value > b->ms.value;
               });
     for (const SystemTime *s : order)
-      ProfilerUI::addValue(s->name, static_cast<float>(s->ms.value));
+      core::ProfilerUI::addValue(s->name, static_cast<float>(s->ms.value));
   }
 
   double m_elapsed = 0.0;
@@ -274,4 +276,4 @@ private:
   std::vector<SystemTime> m_shaders;
 };
 
-} // namespace componeng::core
+} // namespace componeng::window
