@@ -1,4 +1,4 @@
-#include "componeng/core/debug_ui.hpp"
+#include "componeng/ui/debug_ui.hpp"
 
 #include "componeng/ecs/world.hpp"
 #include "componeng/utils/logger.hpp"
@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace componeng::core {
+namespace componeng::ui {
 
 // The add* calls only mean something between beginFrame() and endFrame();
 // outside that window (headless runs, tests) they are ignored instead of
@@ -164,7 +164,7 @@ void endTab() {
   s_tabItemOpen = false;
 }
 
-void addVec3(const std::string &label, const Vec3 &v) {
+void addVec3(const std::string &label, const core::Vec3 &v) {
   if (!s_frameActive)
     return;
   ImGui::Text("%s: (%.2f, %.2f, %.2f)", label.c_str(), v.x, v.y, v.z);
@@ -184,4 +184,4 @@ bool addCheckbox(const std::string &label, bool *v) {
 
 } // namespace detail
 
-} // namespace componeng::core
+} // namespace componeng::ui

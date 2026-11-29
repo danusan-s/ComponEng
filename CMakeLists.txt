@@ -39,6 +39,7 @@ file(GLOB ENGINE_FIRST_PARTY_SOURCES
     "src/componeng/serialization/*.cpp"
     "src/componeng/utils/*.cpp"
     "src/componeng/window/*.cpp"
+    "src/componeng/ui/*.cpp"
 )
 
 file(GLOB EDITOR_SOURCES

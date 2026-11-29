@@ -4,7 +4,7 @@
 
 #include "componeng/camera/camera_plugin.hpp"
 #include "componeng/camera/main_camera.hpp"
-#include "componeng/core/debug_ui.hpp"
+#include "componeng/ui/debug_ui.hpp"
 #include "componeng/core/engine.hpp"
 #include "componeng/core/math/ops.hpp"
 #include "componeng/core/transform_component.hpp"
@@ -23,12 +23,12 @@ namespace {
 class EditorSystem final : public componeng::ecs::ISystem {
 public:
   void onUpdate(const componeng::ecs::SystemState &state) override {
-    if (componeng::core::DebugUI::beginTab("Editor")) {
-      if (componeng::core::DebugUI::addButton("Add Cube")) {
+    if (componeng::ui::DebugUI::beginTab("Editor")) {
+      if (componeng::ui::DebugUI::addButton("Add Cube")) {
         addCube(*state.world);
       }
     }
-    componeng::core::DebugUI::endTab();
+    componeng::ui::DebugUI::endTab();
   }
 
 private:
@@ -60,7 +60,7 @@ private:
 } // namespace
 
 void EditorPlugin::build(componeng::core::Engine &engine) {
-  if constexpr (!componeng::core::DebugUI::kEnabled) {
+  if constexpr (!componeng::ui::DebugUI::kEnabled) {
     throw std::logic_error("EditorPlugin requires COMPONENG_DEBUG_UI=ON");
   }
   engine.require<componeng::input::InputPlugin>();

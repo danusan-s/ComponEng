@@ -3,7 +3,7 @@
 #include "componeng/camera/camera_component.hpp"
 #include "componeng/camera/camera_math.hpp"
 #include "componeng/camera/main_camera.hpp"
-#include "componeng/core/debug_ui.hpp"
+#include "componeng/ui/debug_ui.hpp"
 #include "componeng/core/transform_component.hpp"
 #include "componeng/core/types.hpp"
 #include "componeng/ecs/world.hpp"
@@ -37,7 +37,7 @@ void CameraSystem::onUpdate(const ecs::SystemState &state) {
   camera.viewMatrix = skyViewMatrix;
   camera.projectionMatrix = projectionMatrix;
 
-  core::DebugUI::addVec3("Camera Position", transform.position);
+  ui::DebugUI::addVec3("Camera Position", transform.position);
 }
 
 } // namespace componeng::camera

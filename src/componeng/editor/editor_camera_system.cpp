@@ -2,7 +2,7 @@
 
 #include "componeng/camera/camera_math.hpp"
 #include "componeng/camera/main_camera.hpp"
-#include "componeng/core/debug_ui.hpp"
+#include "componeng/ui/debug_ui.hpp"
 #include "componeng/core/transform_component.hpp"
 #include "componeng/ecs/world.hpp"
 #include "componeng/input/input_state.hpp"
@@ -32,7 +32,7 @@ void EditorCameraSystem::onUpdate(const componeng::ecs::SystemState &state) {
   componeng::input::InputState &input =
       state.world->getResource<componeng::input::InputState>();
 
-  const bool overUi = componeng::core::DebugUI::wantsMouseCapture();
+  const bool overUi = componeng::ui::DebugUI::wantsMouseCapture();
 
   // Leaving runtime mode can leave the cursor captured. The editor only wants
   // it while the right button is down.
@@ -88,7 +88,7 @@ void EditorCameraSystem::onUpdate(const componeng::ecs::SystemState &state) {
         transform.position + front * (scroll * m_speed * kZoomPerNotch);
   }
 
-  if (!componeng::core::DebugUI::wantsTextInput()) {
+  if (!componeng::ui::DebugUI::wantsTextInput()) {
     float step = m_speed * state.deltaTime;
     if (input.isKeyDown(GLFW_KEY_LEFT_SHIFT) ||
         input.isKeyDown(GLFW_KEY_RIGHT_SHIFT)) {
@@ -109,11 +109,11 @@ void EditorCameraSystem::onUpdate(const componeng::ecs::SystemState &state) {
       transform.position.y -= step;
   }
 
-  if (componeng::core::DebugUI::beginTab("View")) {
-    componeng::core::DebugUI::addSlider("Fly speed", &m_speed, kMinSpeed,
+  if (componeng::ui::DebugUI::beginTab("View")) {
+    componeng::ui::DebugUI::addSlider("Fly speed", &m_speed, kMinSpeed,
                                         kMaxSpeed);
   }
-  componeng::core::DebugUI::endTab();
+  componeng::ui::DebugUI::endTab();
 }
 
 void EditorCameraSystem::onDestroy(const componeng::ecs::SystemState &state) {

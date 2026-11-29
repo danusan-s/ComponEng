@@ -9,7 +9,7 @@ namespace componeng::ecs {
 class World;
 }
 
-namespace componeng::core {
+namespace componeng::ui {
 
 #ifdef COMPONENG_DISABLE_DEBUG_UI
 inline constexpr bool kDebugPanelsEnabled = false;
@@ -23,7 +23,7 @@ namespace detail {
 void addText(const std::string &label, const std::string &value);
 bool addButton(const std::string &label);
 void addValue(const std::string &label, float v);
-void addVec3(const std::string &label, const Vec3 &v);
+void addVec3(const std::string &label, const core::Vec3 &v);
 bool addSection(const std::string &label);
 bool beginTab(const std::string &label);
 void endTab();
@@ -57,7 +57,7 @@ template <bool Active> struct PanelApi {
     if constexpr (Active)
       detail::addValue(label, v);
   }
-  static void addVec3(const std::string &label, const Vec3 &v) {
+  static void addVec3(const std::string &label, const core::Vec3 &v) {
     if constexpr (Active)
       detail::addVec3(label, v);
   }
@@ -149,9 +149,9 @@ public:
 
 /**
  * @brief The same calls as DebugUI, for the measurement tabs (frame, pass and
- * shader timings). Live exactly when Profiling::kEnabled, whatever
+ * shader timings). Live exactly when core::Profiling::kEnabled, whatever
  * COMPONENG_DEBUG_UI says.
  */
-using ProfilerUI = PanelApi<Profiling::kEnabled>;
+using ProfilerUI = PanelApi<core::Profiling::kEnabled>;
 
-} // namespace componeng::core
+} // namespace componeng::ui

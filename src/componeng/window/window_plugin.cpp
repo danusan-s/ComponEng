@@ -1,6 +1,6 @@
 #include "componeng/window/window_plugin.hpp"
 
-#include "componeng/core/debug_ui.hpp"
+#include "componeng/ui/debug_ui.hpp"
 #include "componeng/core/engine.hpp"
 #include "componeng/core/profiling.hpp"
 #include "componeng/renderer/asset_manager.hpp"
@@ -13,7 +13,7 @@
 #include "componeng/resources/render_settings.hpp"
 #include "componeng/resources/render_stats.hpp"
 #include "componeng/utils/logger.hpp"
-#include "componeng/window/frame_timings.hpp"
+#include "componeng/ui/frame_timings.hpp"
 
 #include <GLFW/glfw3.h>
 
@@ -29,24 +29,24 @@ void showSettingsTab(ecs::World &world) {
   if (!world.hasResource<resources::RenderSettings>()) {
     return;
   }
-  if (core::DebugUI::beginTab("Render Options")) {
+  if (ui::DebugUI::beginTab("Render Options")) {
     auto &settings = world.getResource<resources::RenderSettings>();
     bool fxaa = settings.antiAliasing == resources::AntiAliasing::Fxaa;
-    if (core::DebugUI::addCheckbox("FXAA", &fxaa)) {
+    if (ui::DebugUI::addCheckbox("FXAA", &fxaa)) {
       settings.antiAliasing =
           fxaa ? resources::AntiAliasing::Fxaa : resources::AntiAliasing::None;
     }
-    core::DebugUI::addCheckbox("Depth pre-pass", &settings.depthPrepass);
+    ui::DebugUI::addCheckbox("Depth pre-pass", &settings.depthPrepass);
     // Quantised so dragging remakes the scene target a few times, not on
     // every frame.
     float scale = settings.renderScale;
-    core::DebugUI::addSlider("Render scale", &scale, 0.25f, 2.0f);
+    ui::DebugUI::addSlider("Render scale", &scale, 0.25f, 2.0f);
     settings.renderScale = std::round(scale * 20.0f) / 20.0f;
-    core::DebugUI::addCheckbox("LOD dithering", &settings.lodDither);
-    core::DebugUI::addSlider("LOD fade (s)", &settings.lodFadeSeconds, 0.0f,
+    ui::DebugUI::addCheckbox("LOD dithering", &settings.lodDither);
+    ui::DebugUI::addSlider("LOD fade (s)", &settings.lodFadeSeconds, 0.0f,
                              2.0f);
   }
-  core::DebugUI::endTab();
+  ui::DebugUI::endTab();
 }
 
 void windowedLoop(core::Engine &engine) {
@@ -64,7 +64,7 @@ void windowedLoop(core::Engine &engine) {
   const auto msBetween = [](Clock::time_point a, Clock::time_point b) {
     return std::chrono::duration<double, std::milli>(b - a).count();
   };
-  FrameTimings timings;
+  ui::FrameTimings timings;
 
   while (!window.shouldClose() && !control.exitRequested) {
     double currentFrame = glfwGetTime();
@@ -89,16 +89,16 @@ void windowedLoop(core::Engine &engine) {
     // False skips drawing this frame (a minimised window); the game still
     // updates.
     device.beginFrame();
-    core::DebugUI::beginFrame(world);
+    ui::DebugUI::beginFrame(world);
     if constexpr (core::Profiling::kEnabled)
       device.beginGpuTimer();
     engine.update(deltaTime);
-    core::DebugUI::showFps(static_cast<float>(1.0 / deltaTime),
+    ui::DebugUI::showFps(static_cast<float>(1.0 / deltaTime),
                            static_cast<float>(avgFPS));
     if constexpr (core::Profiling::kEnabled)
       timings.show();
     showSettingsTab(world);
-    core::DebugUI::endFrame(world);
+    ui::DebugUI::endFrame(world);
     if constexpr (core::Profiling::kEnabled)
       device.endGpuTimer();
 
@@ -139,11 +139,11 @@ void WindowPlugin::ready(ecs::World &world) {
   Window &window = world.getResource<Window>();
   window.init(world, width, height, title.c_str());
   LOG_INFO("Initialized render device");
-  core::DebugUI::init(world, window.getHandle());
+  ui::DebugUI::init(world, window.getHandle());
 }
 
 void WindowPlugin::cleanup(ecs::World &world) {
-  core::DebugUI::shutdown(world);
+  ui::DebugUI::shutdown(world);
   world.getResource<Window>().shutdown();
 }
 
