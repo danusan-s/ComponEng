@@ -2,11 +2,21 @@
 
 ## Overview
 
-ComponEng is an archetype-based Entity-Component-System (ECS) game engine built in C++17. The architecture is designed around three core pillars:
+ComponEng is an archetype-based Entity-Component-System (ECS) game engine built in C++23. The architecture is designed around three core pillars:
 
 1. **ECS Core** - Data-oriented entity management with cache-efficient archetype storage
 2. **Rendering** - RHI-based Vulkan and OpenGL 4.6 backends with dynamic batching
 3. **Physics** - Fixed-timestep simulation with impulse-based collision resolution
+
+Public code lives under `componeng::*` namespaces: `core`, `ecs`, `input`, `camera`, `physics`, `renderer`, `window`, `ui`, and so on. Window code is `componeng::window` (`include/componeng/window/`); UI code is `componeng::ui` (`include/componeng/ui/`). Neither is in `core` any more.
+
+## Build
+
+CMake 3.25+, C++23. Configure with, for example, `cmake -S . -B build -DRENDERER_BACKEND=opengl` (or `vulkan`, the default).
+
+Targets: `ComponEng` (static engine library), `ComponEd` (editor library), `Demo`, `Editor`, plus 25 default test executables. With `COMPONENG_NETWORKING=ON`, `ComponEngNet` and `ComponEngNetNat` are also built.
+
+Options: `RENDERER_BACKEND` (`opengl` or `vulkan`), `COMPONENG_DEBUG_UI` (ON), `COMPONENG_PROFILING` (OFF), `COMPONENG_NETWORKING` (OFF), `COMPONENG_WERROR` (ON), `EXCLUDE_EXAMPLE` (OFF).
 
 ## System Architecture
 
@@ -15,8 +25,8 @@ ComponEng is an archetype-based Entity-Component-System (ECS) game engine built 
 │                         Engine                                  │
 │          (owns the World and the plugins, runs the loop)        │
 ├─────────────────────────────────────────────────────────────────┤
-│  plugins: Window, Input, Physics, Camera, Audio, Render, Game   │
-│  runner:  windowed loop (WindowPlugin) or fixed-rate headless   │
+│  plugins: DefaultPlugins + game/editor plugins                  │
+│  runner:  plugin loop (WindowPlugin) or fixed-rate headless     │
 └─────────────────────────────────────────────────────────────────┘
            │
            ▼
@@ -41,8 +51,9 @@ its own it is a bare world; everything else is a plugin (`IPlugin`):
 - **WindowPlugin**: GLFW window, the render device, ImGui, and the windowed main loop (becomes the engine's runner)
 - **InputPlugin**: `InputState`/`ActionState`, `InputSystem` (PreUpdate), `InputBufferSystem` (FrameEnd)
 - **PhysicsPlugin**, **CameraPlugin**, **AudioPlugin**: their components, resources and systems
-- **RenderPlugin**: mesh/material/light components, the `AssetManager` with the built-in assets, and the LOD, culling, batching and render systems. Requires `WindowPlugin`
-- **DefaultPlugins**: all of the above, with per-plugin `disable<>()` and `window` config
+- **RenderPlugin**: mesh/material/light/skybox/LOD/procedural-instance components, the `AssetManager` with built-in assets, and the LOD, culling, batching and render systems. Requires `WindowPlugin` and `CameraPlugin`
+- **DefaultPlugins**: Window, Input, Physics, Camera, Audio and Render, with per-plugin `disable<>()` and `window` config
+- **EditorPlugin**: camera/UI tools for the standalone `Editor` app; the editor adds no game plugin (it disables audio and physics)
 - **NetPlugin** / **NatPlugin** (separate libraries): networking, and internet play on top of it
 
 A plugin has three phases: `build(Engine&)` when added (register components,
@@ -52,13 +63,13 @@ entities) and `cleanup(World&)` in reverse order after the systems are destroyed
 
 **Key Methods**:
 ```cpp
-Engine& add(Plugin);   // build it now; throws on a duplicate
-void require<P>();     // inside build(): make sure P is built first
-void initialize();     // every plugin's ready(), then create systems
-void update(double);   // one frame of systems
-void shutdown();       // destroy systems, cleanup plugins in reverse
-void run();            // initialize, runner, shutdown
-void setRunner(fn);    // replace the frame loop
+template <typename P> Engine& add(P plugin); // build now; throws on a duplicate
+template <typename P> void require();        // inside build(): make sure P is built first
+void initialize();                           // every plugin's ready(), then create systems
+void update(double deltaTime);               // one frame of systems
+void shutdown();                             // destroy systems, cleanup plugins in reverse
+void run();                                  // initialize, runner, shutdown
+void setRunner(Runner runner);               // replace the frame loop
 ```
 
 ### 2. World (`ecs/world.hpp`)
@@ -74,22 +85,25 @@ The `World` class is the central coordinator that provides the public API for al
 | `SystemManager` | System registration and execution ordering |
 | `ThreadPool` | Parallel task execution for systems |
 | `EventBus` | Systems can emit and retrieve events |
-| `ResourceManager` | Singleton resources (InputState, MainCamera) |
+| `ResourceManager` | Type-indexed resources (InputState/ActionState, MainCamera) |
 
 **Key Template Methods**:
 ```cpp
-EntityID createEntity();                    // Create new entity
-void destroyEntity(EntityID);                // Destroy entity
-void addComponent(EntityID, T);              // Add component to entity
-void removeComponent<T>(EntityID);           // Remove component
-bool hasComponent<T>(EntityID);              // Check component presence
-T& getComponent<T>(EntityID);               // Mutable reference (bumps column version)
-const T& readComponent<T>(EntityID);        // Read-only reference (no version bump)
-void registerComponent<T>();                 // Register component type
-void registerSystem<T>(group);               // Register system
-Query<> query();                             // Start a query; chain .read<>() / .write<>()
-void emit_event<T>(event);                   // Emit typed event
-T& get_resource<T>();                        // Get singleton resource
+EntityID createEntity();                                   // Create new entity
+void destroyEntity(EntityID);                              // Destroy entity
+template <typename T> void addComponent(EntityID, T);       // Add component
+template <typename T> void removeComponent(EntityID);      // Remove component
+template <typename T> bool hasComponent(EntityID);          // Check component presence
+template <typename T> T& getComponent(EntityID);            // Mutable ref (bumps version)
+template <typename T> const T& readComponent(EntityID);     // Read-only ref
+template <typename T> void registerComponent();             // Register component type
+template <typename T>
+std::shared_ptr<T> registerSystem(SystemGroup group = SystemGroup::Simulation);
+Query<> query();                                            // .read<>() / .write<>()
+template <typename T> void emitEvent(const T& event);       // Emit typed event
+template <typename T> const std::vector<T>& getEvents();    // Read emitted events
+template <typename T> void setResource(T&& value);          // Set shared resource
+template <typename T> T& getResource();                     // Get shared resource
 ```
 
 ### 3. Entity Management (`ecs/entity.hpp`)
@@ -98,15 +112,15 @@ T& get_resource<T>();                        // Get singleton resource
 ```cpp
 using EntityID    = std::uint32_t;   // Unique entity identifier
 using ComponentID = std::uint8_t;    // Component type identifier
-using ArchetypeID = std::uint8_t;    // Archetype identifier
+using ArchetypeID = std::uint16_t;   // Archetype identifier
 using Signature   = std::bitset<MAX_COMPONENTS>;  // Component presence mask
 ```
 
 **Constraints**:
-- `MAX_ENTITIES = 10000` - Maximum concurrent entities
-- `MAX_COMPONENTS = 32` - Maximum distinct component types
-- `MAX_ARCHETYPES = 64` - Maximum unique archetype combinations
-- Entity ID 0 is reserved as `INVALID_ENTITY`
+- `MAX_ENTITIES = 100000` - Maximum concurrent entities
+- `MAX_COMPONENTS = 64` - Maximum distinct component types
+- `MAX_ARCHETYPES = 256` - Maximum unique archetype combinations
+- Entity ID 0 is reserved as `INVALID_ENTITY`; `INVALID_ARCHETYPE` is `MAX_ARCHETYPES`
 
 ### 4. EntityManager (`ecs/entity_manager.hpp`)
 
@@ -117,16 +131,17 @@ Manages entity lifecycle with a free-list for ID recycling:
 │           EntityManager                │
 ├────────────────────────────────────────┤
 │  m_freeIDs: queue<EntityID>            │
-│  m_entityRecords: array<EntityRecord>  │
-│  m_livingEntityCount: uint32           │
+│  m_entityRecords: vector<EntityRecord> │
+│  (count = records.size() - free.size())│
 └────────────────────────────────────────┘
 ```
 
-**EntityRecord** (per-entity metadata):
+**EntityRecord** (per-entity metadata; the signature lives in the archetype):
 ```cpp
 struct EntityRecord {
-    std::size_t row;      // Row index in current archetype
-    Signature signature; // Bitmask of present components
+    std::uint32_t row = 0;
+    std::uint32_t generation = 0; // Even = destroyed, Odd = alive
+    ArchetypeID archetypeId = INVALID_ARCHETYPE;
 };
 ```
 
@@ -138,7 +153,8 @@ Maps C++ types to runtime component IDs:
 ┌─────────────────────────────────────────┐
 │         ComponentRegistry               │
 ├─────────────────────────────────────────┤
-│  m_typeToID: unordered_map<type_index,  │
+│  m_idByTypeIndex: vector<ComponentID>   │
+│  m_nameToID: unordered_map<string_view, │
 │              ComponentID>               │
 │  m_componentInfos: array<ComponentInfo> │
 │  m_nextComponentID: ComponentID         │
@@ -148,10 +164,13 @@ Maps C++ types to runtime component IDs:
 **ComponentInfo** (runtime metadata per type):
 ```cpp
 struct ComponentInfo {
-    const char* name;        // Type name
-    size_t size;            // sizeof(T)
-    size_t alignment;       // alignof(T)
-    vector<Field> fields;   // For serialization
+    const char* name;                         // T::component_name
+    size_t size;                              // sizeof(T)
+    size_t alignment;                         // alignof(T)
+    void (*destructor)(void*);                // Non-trivial types only
+    nlohmann::json (*serializer)(const void*);
+    void* (*deserializer)(const nlohmann::json&);
+    void (*deleter)(void*);
 };
 ```
 
@@ -159,16 +178,17 @@ struct ComponentInfo {
 
 The archetype system provides cache-efficient component storage:
 
-#### ArchetypeManager (`ecs/archetype_manager.hpp`)
+#### ArchetypeManager (`ecs/archetype/archetype_manager.hpp`)
 
 ```cpp
 class ArchetypeManager {
     array<Archetype, MAX_ARCHETYPES> m_archetypes;
     unordered_map<Signature, ArchetypeID> m_signatureToArchetypeID;
+    size_t m_archetypeCount = 0;
 };
 ```
 
-#### Archetype (`ecs/archetype.hpp`)
+#### Archetype (`ecs/archetype/archetype.hpp`)
 
 Entities with identical component sets are grouped into archetypes:
 
@@ -320,11 +340,13 @@ enum class SystemGroup {
 };
 ```
 
+All four groups run every frame; there is no editor-only run mode. Explicit ordering constraints (`addSystemDependencies`, `addSystemBefore`) only apply within a group, and invalid or cyclic constraints throw when systems are created.
+
 #### SystemManager
 - Prevents duplicate system registration
-- Creates all systems with world reference
+- Creates all systems and passes them a `SystemState` with the world pointer
 - Updates all systems each frame in group order
-- Destroys all systems on shutdown
+- Destroys systems in reverse execution order on shutdown
 
 ### 9. Thread Pool (`ecs/thread_pool.hpp`)
 
@@ -359,8 +381,8 @@ template<typename EventType> class EventQueue {
 
 Usage:
 ```cpp
-world.emit_event<CollisionEvent>(event);
-const auto& events = world.get_events<CollisionEvent>();
+world.emitEvent<CollisionEvent>(event);
+const auto& events = world.getEvents<CollisionEvent>();
 ```
 
 ---
@@ -369,25 +391,25 @@ const auto& events = world.get_events<CollisionEvent>();
 
 | Component | Header | Fields |
 |-----------|--------|--------|
-| `TransformComponent` | `components/transform_component.hpp` | `position`, `rotation`, `scale` (Vec3 each) |
-| `MeshComponent` | `components/mesh_component.hpp` | `meshID`, `visible` |
-| `MaterialComponent` | `components/material_component.hpp` | `materialName`, `materialID` |
-| `CameraComponent` | `components/camera_component.hpp` | `fov`, `aspectRatio`, `nearPlane`, `farPlane`, `viewProjectionMatrix` |
-| `RigidBodyComponent` | `components/rigidbody_component.hpp` | `type` (Static/Dynamic/Kinematic), `velocity`, `mass`, `restitution` |
-| `ColliderComponent` | `components/collider_component.hpp` | `type` (Box/Sphere), `transform` |
+| `TransformComponent` | `core/transform_component.hpp` | `position`, `rotation`, `scale` (Vec3 each) |
+| `MeshComponent` | `renderer/component/mesh_component.hpp` | `meshName`, `meshID`, `visible`, `culled`, `fade`, `fadeMeshID` |
+| `MaterialComponent` | `renderer/component/material_component.hpp` | `materialName`, `materialID` |
+| `CameraComponent` | `camera/camera_component.hpp` | `fov`, `aspectRatio`, `nearPlane`, `farPlane`, `viewProjectionMatrix`, `projectionMatrix`, `viewMatrix` |
+| `RigidBodyComponent` | `physics/rigidbody_component.hpp` | `type` (Static/Dynamic/Kinematic), `velocity`, `mass`, `restitution` |
+| `ColliderComponent` | `physics/collider_component.hpp` | `type` (Box/Sphere), `transform`, `isTrigger` |
 
 ---
 
 ## Systems
 
-### InputSystem (`systems/input_system.hpp`)
+### InputSystem (`input/input_system.hpp`)
 - **Group**: PreUpdate
-- **Purpose**: Polls raw GLFW input, updates InputComponent and MouseInputComponent
+- **Purpose**: Reads the `InputState` resource (filled by `WindowPlugin`) and fills `ActionState`
 - **Runs**: Before simulation systems
 
-### CameraSystem (`systems/camera_system.hpp`)
-- **Group**: Simulation
-- **Purpose**: WASD movement, mouse look, computes view/projection matrices
+### CameraSystem (`camera/camera_system.hpp`)
+- **Group**: Presentation
+- **Purpose**: Computes camera view/projection matrices (`viewProjectionMatrix`, plus sky view/projection); movement belongs to game/editor systems
 
 ### PhysicsSystem (`physics/physics_system.hpp`)
 - **Group**: Simulation
@@ -402,8 +424,8 @@ const auto& events = world.get_events<CollisionEvent>();
 - **Purpose**: Renders all visible entities with batching
 - **Features**:
   - Frustum culling
-  - Dynamic batching by (mesh, texture, shader)
-  - GPU instancing via glDrawElementsInstanced
+  - Dynamic batching by (mesh, material), sorted by shader/texture/material/mesh
+  - Instanced draws through `rhi::IDevice::drawIndexed` (works on both backends)
 
 ---
 
@@ -465,9 +487,9 @@ const auto& events = world.get_events<CollisionEvent>();
    them. Materials whose shader lacks `instanceFade` keep the hard switch
 3. **Culling**: Test each entity's AABB against view frustum planes
 4. **Batching**: Group visible entities by (meshID, materialID); each entity's
-   instance data is written directly into its batch's flat buffer, with the model
-   matrix built by `TransformComponent::toMatrix()` and cached per entity while
-   the transform is unchanged. An entity with a `ProceduralInstancesComponent`
+   instance data is written directly into its batch's flat buffer. Model matrices
+   come from the shared `TransformMatrixCache`, keyed by archetype and indexed by
+   row, not from a per-entity cache. An entity with a `ProceduralInstancesComponent`
    becomes one data-less batch of `count` instances instead (the shader places
    them from `gl_InstanceID`); the render step skips its buffer upload and
    instance attributes
@@ -476,33 +498,38 @@ const auto& events = world.get_events<CollisionEvent>();
    material's `MaterialType` (`Opaque` and `Cutout`)
 6. **Upload**: Write each batch's instance data to its GPU buffer, once
 7. **Depth pre-pass** (`RenderSettings::depthPrepass`): Draw the opaque and
-   `Cutout` batches with each shader's depth variant (its vertex stage plus an
-   empty fragment shader, `Shader::depthVariant`), colour writes off. A `Cutout`
-   material gets `Shader::alphaTestedDepthVariant` instead: the shader's own
-   fragment stage compiled with `COMPONENG_DEPTH_PREPASS` defined, with the
-   albedo bound, so its `discard` cuts the same holes in depth as in colour
-   (a batch with LOD-fading instances gets this variant too, for the same reason)
+   `Cutout` batches depth-only via
+   `Shader::program(Shader::Variant::DepthOnly)` (the shader's vertex stage plus
+   an empty fragment stage), colour writes off. A `Cutout` material, or a batch
+   with LOD-fading instances, uses
+   `Shader::program(Shader::Variant::AlphaTestedDepth)` instead: its fragment
+   stage is compiled with `COMPONENG_DEPTH_PREPASS` defined, with the albedo
+   bound, so `discard` cuts the same holes in depth as in colour
 8. **Opaque colour pass**: Draw the opaque batches again, shaded, with depth
    test `Equal` and depth writes off, so only the nearest surface at each pixel
    runs the fragment shader. Then the sky
 9. **Transparent pass**: Draw `Transparent` batches with their own `RenderState`
 10. **Post-process** (`RenderSettings::antiAliasing`, `renderScale`): With FXAA
-   on, or a render scale other than 1, steps 7 to 9 are drawn into an off-screen
-   `IRenderTarget` (the window's viewport size times the scale), and
-   `PostProcessPass` copies it onto the window through the `post_process`
-   shader, smoothing the edges when FXAA is on. Otherwise, or without a
-   `post_process` shader, the scene is drawn straight to the window
-11. **Draw** (both passes): Bind the material's extra textures, texture buffers and uniform
-   blocks (`IMaterial::setTexture` / `setBufferTexture` / `setUniformBuffer`),
-   and use glDrawElementsInstanced for
-   single-draw-call rendering, skipping shader/texture rebinds that did not change
+   on, or a render scale other than 1, steps 7 to 9 are drawn into off-screen
+   `rhi::IImage` colour/depth targets (the window's viewport size times the scale),
+   and `PostProcessPass` copies the colour image onto the window through the
+   `post_process` shader, smoothing the edges when FXAA is on. Otherwise, or
+   without a `post_process` shader, the scene is drawn straight to the window
+11. **Draw** (both passes): Bind the material's extra textures and uniform/storage
+   blocks (`IMaterial::setTexture` / `setUniformBuffer` / `setStorageBuffer`),
+   then issue one instanced `rhi::IDevice::drawIndexed` per batch, skipping
+   shader, bind-group and mesh rebinds that did not change
 
 ### RenderQueue (`renderer/batching/render_queue.hpp`)
 
 ```cpp
 struct RenderBatch {
-    HandleID meshID, materialID, shaderID, textureID;
-    uint32_t instanceCount;
+    core::HandleID meshID, materialID, shaderID, textureID;
+    bool transparent = false;         // Transparent batches draw last
+    uint32_t instanceCount = 0;
+    bool procedural = false;          // No instanceData; shader uses instance index
+    bool fading = false;              // Some instances carry instanceFade
+    bool depthPrepass = true;         // Participates in the opaque depth pre-pass
     std::vector<float> instanceData;  // instanceCount * stride floats, packed
 };
 ```
@@ -513,9 +540,10 @@ instance this frame exist.
 
 ### Instance Buffer Layout
 The layout is reflected from the shader's instance attributes (location >= 3).
-For the built-in diffuse shader that is 4 vec4 (model matrix) + 1 vec4 (color):
-- stride = 80 bytes
-- vertexAttribDivisor = 1 (per-instance)
+For the built-in diffuse shader that is `instanceModel` (mat4), `instanceColor`
+(vec4) and `instanceFade` (float):
+- stride = 84 bytes
+- divisor = 1 (per-instance)
 
 ---
 
@@ -541,20 +569,24 @@ struct CollisionInfo {
 
 ### Physics Flow
 ```
-1. Query all entities with TransformComponent, RigidBodyComponent
+1. Query movable bodies (TransformComponent + RigidBodyComponent) and all colliders
 2. Apply gravity (parallel via ThreadPool)
 3. Integrate velocity: position += velocity * dt
-4. Broad-phase: Simple O(n²) (future: spatial partitioning)
-5. Narrow-phase: Dispatch to appropriate collision test
+4. Broad-phase: sweep and prune over conservative world-space AABBs
+5. Narrow-phase: Dispatch candidate pairs to the appropriate collision test (parallel via ThreadPool)
 6. Response: Impulse-based with position correction
 ```
 
 ### Fixed Timestep
+The step length is the `PhysicsConfig::fixedTimeStep` resource (default 1/60 s),
+and the accumulator is per `PhysicsSystem`:
 ```cpp
-double accumulator = 0.0;
-while (accumulator >= FIXED_DT) {
-    physicsSystem.update(FIXED_DT);
-    accumulator -= FIXED_DT;
+m_accumulatedTime += state.deltaTime;
+const auto& config = state.world->getResource<PhysicsConfig>();
+while (m_accumulatedTime >= config.fixedTimeStep) {
+    m_accumulatedTime -= config.fixedTimeStep;
+    // gravity/integration, collider gathering, sweep-and-prune broad phase,
+    // parallel narrow phase, then impulse response and collision events
 }
 ```
 
@@ -562,36 +594,37 @@ while (accumulator >= FIXED_DT) {
 
 ## Resources
 
-### ResourceManager (`resources/resource_manager.hpp`)
+### ResourceManager (`ecs/resource_manager.hpp`)
 
-Singleton/shared resources accessible by systems:
+Type-indexed shared resources accessible by systems. `InputState`/`ActionState`
+live in `input/`, `MainCamera` in `camera/`:
 
 ```cpp
-world.set_resource(InputState{...});
-world.set_resource(MainCamera{...});
+world.setResource(input::InputState{});
+world.setResource(camera::MainCamera{...});
 
-InputState& input = world.get_resource<InputState>();
-MainCamera& cam = world.get_resource<MainCamera>();
+auto& input = world.getResource<input::InputState>();
+auto& cam = world.getResource<camera::MainCamera>();
 ```
 
 ### AssetManager (`renderer/asset_manager.hpp`)
 
-Static caching for loaded assets:
+A `World` resource, constructed with an `rhi::IDevice&` (and optional `ThreadPool`),
+not a static singleton:
 
 ```
-┌─────────────────────────────────────────────┐
-│              AssetManager                   │
-├─────────────────────────────────────────────┤
-│  s_shaders: map<string, ShaderID>          │
-│  s_textures: map<string, TextureID>       │
-│  s_meshes: map<string, MeshID>            │
-│  s_shaderResources: map<ShaderID, unique_ptr<Shader>>   │
-│  s_textureResources: map<TextureID, unique_ptr<Texture2D>>│
-│  s_meshResources: map<MeshID, unique_ptr<Mesh>>         │
-└─────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────┐
+│                     AssetManager                     │
+├──────────────────────────────────────────────────────┤
+│  m_shaders/m_textures/m_materials/m_meshes/m_buffers │
+│      : unordered_map<core::Name, HandleID>           │
+│  m_*Resources: vector<unique_ptr<...>>               │
+│  m_device, m_threadPool (borrowed)                   │
+└──────────────────────────────────────────────────────┘
 ```
 
-Loads assets on first request, caches by string name, returns const references.
+Queued loads are finalized on first use; assets are cached by `core::Name` and
+lookups return const references (or `IMaterial&` for materials).
 
 ---
 
@@ -617,22 +650,20 @@ surface for both backends.
 │ (IPlugin)   │     │Components   │     │   Systems   │
 └─────────────┘     └─────────────┘     └─────────────┘
                                               │
-                    ┌─────────────────────────┼─────────────────────────┐
-                    │                         │                         │
-                    ▼                         ▼                         ▼
-             ┌──────────────┐           ┌────────────┐           ┌────────────┐
-             │  PreUpdate   │           │Simulation  │           │Presentation│
-             │   Systems    │           │   Systems  │           │   Systems  │
-             └──────────────┘           └────────────┘           └────────────┘
-                    │                         │                         │
-                InputSystem              CameraSystem              RenderSystem
-                                        PhysicsSystem
-                    │                         │                         │
-                    ▼                         ▼                         ▼
-              ┌────────────┐           ┌────────────┐           ┌────────────┐
-              │InputState  │           │  Collision │           │   Render   │
-              │Resource    │           │   Events   │           │   Output   │
-              └────────────┘           └────────────┘           └────────────┘
+       ┌────────────────┬────────────────┬────────────────┬────────────────┐
+       │                │                │                │                │
+       ▼                ▼                ▼                ▼
+       ┌─────────────┐  ┌─────────────┐  ┌───────────────┐  ┌───────────┐
+       │  PreUpdate  │  │ Simulation  │  │ Presentation  │  │ FrameEnd  │
+       │   Systems   │  │   Systems   │  │    Systems    │  │  Systems  │
+       └─────────────┘  └─────────────┘  └───────────────┘  └───────────┘
+              │                │                 │                │
+         InputSystem      PhysicsSystem      CameraSystem    InputBufferSystem
+                                             RenderSystem
+              │                │                 │                │
+              ▼                ▼                 ▼                ▼
+         InputState       Collision           Render          InputState /
+         ActionState      Events              Output          ActionState rollover
 ```
 
 ---
@@ -641,7 +672,7 @@ surface for both backends.
 
 | Class | Owned By | Dependencies |
 |-------|----------|--------------|
-| `Engine` | - | `World`, `Window`, `rhi::IDevice` |
+| `Engine` | - | `World`, plugins, optional `Runner` |
 | `World` | `Engine` | All ECS managers |
 | `ComponentRegistry` | `World` | `Entity` types |
 | `EntityManager` | `World` | `EntityRecord` |
@@ -651,10 +682,10 @@ surface for both backends.
 | `ThreadPool` | `World` | std::thread |
 | `EventBus` | `World` | `EventQueue` |
 | `ResourceManager` | `World` | `IResource` |
-| `Window` | `Engine` | `GLFW`, `rhi::IDevice` |
-| `GLDevice` / `VulkanDevice` | `Engine` | OpenGL 4.6 / Vulkan 1.3 |
-| `RenderSystem` | `World` | `RenderQueue` |
-| `PhysicsSystem` | `World` | `CollisionDetection` |
+| `Window` | `World` resource (created by `WindowPlugin`) | GLFW, `rhi::IDevice` |
+| `GLDevice` / `VulkanDevice` | `World` resource via `unique_ptr<rhi::IDevice>` | OpenGL 4.6 / Vulkan 1.3 |
+| `RenderSystem` | `SystemManager` | `RenderQueue`, `AssetManager`, `rhi::IDevice` |
+| `PhysicsSystem` | `SystemManager` | `CollisionDetection`, `PhysicsConfig` |
 
 ---
 
@@ -662,69 +693,40 @@ surface for both backends.
 
 ```
 include/componeng/
-├── components/
-│   ├── camera_component.hpp
-│   ├── collider_component.hpp
-│   ├── material_component.hpp
-│   ├── mesh_component.hpp
-│   ├── rigidbody_component.hpp
-│   └── transform_component.hpp
-├── core/
-│   ├── engine.hpp
-│   ├── plugin.hpp
-│   ├── default_plugins.hpp
-│   ├── scene.hpp
-│   ├── types.hpp
-│   ├── raw_input_state.hpp
-│   └── (utils/)
-├── ecs/
-│   ├── archetype.hpp
-│   ├── archetype_manager.hpp
-│   ├── component_registry.hpp
-│   ├── entity.hpp
-│   ├── entity_manager.hpp
-│   ├── query.hpp
-│   ├── system.hpp
-│   ├── system_manager.hpp
-│   ├── thread_pool.hpp
-│   └── world.hpp
-├── events/
-│   ├── collision_event.hpp
-│   ├── entity_event.hpp
-│   └── event_bus.hpp
-├── physics/
-│   ├── collision_detection.hpp
-│   └── physics_system.hpp
-├── renderer/
-│   ├── asset/
-│   ├── backend/
-│   │   ├── api/rhi/
-│   │   ├── opengl/
-│   │   └── vulkan/
-│   ├── batching/
-│   ├── draw/
-│   ├── pipeline/
-│   └── render_system.hpp
-│       ├── gl_buffer.hpp
-│       ├── gl_mesh.hpp
-│       ├── gl_render_device.hpp
-│       ├── gl_shader.hpp
-│       └── gl_texture.hpp
-├── resources/
-│   ├── action_state.hpp
-│   ├── input_state.hpp
-│   ├── main_camera.hpp
-│   └── resource_manager.hpp
-├── window/
-│   ├── window.hpp
-│   └── window_plugin.hpp
-├── ui/
-│   ├── debug_ui.hpp
-│   └── frame_timings.hpp
-└── systems/
-    ├── camera_system.hpp
-    └── input_system.hpp
+├── audio/        audio_component.hpp, audio_manager.hpp, audio_plugin.hpp,
+│                 audio_system.hpp, sound.hpp
+├── camera/       camera_component.hpp, camera_math.hpp, camera_plugin.hpp,
+│                 camera_system.hpp, main_camera.hpp
+├── core/         default_plugins.hpp, engine.hpp, plugin.hpp, profiling.hpp,
+│                 string_interner.hpp, transform_component.hpp, types.hpp, math/
+├── ecs/          component_registry.hpp, entity.hpp, entity_manager.hpp,
+│                 query.hpp, resource_manager.hpp, system.hpp,
+│                 system_manager.hpp, thread_pool.hpp, world.hpp, archetype/
+├── editor/       editor_camera_system.hpp, editor_plugin.hpp
+├── events/       collision_event.hpp, entity_event.hpp, event_bus.hpp,
+│                 network_event.hpp, session_event.hpp
+├── input/        action_state.hpp, input_plugin.hpp, input_state.hpp,
+│                 input_system.hpp, raw_input_state.hpp
+├── net/          networking (opt-in); nat/ has STUN/NAT/invite-code headers
+├── physics/      broad_phase.hpp, collider_component.hpp,
+│                 collision_detection.hpp, physics_config.hpp,
+│                 physics_plugin.hpp, physics_system.hpp,
+│                 rigidbody_component.hpp
+├── renderer/     asset_manager.hpp, frame_data.hpp, render_plugin.hpp,
+│                 render_system.hpp, transform_matrix_cache.hpp,
+│                 asset/, backend/{api/rhi,opengl,vulkan}/, batching/,
+│                 component/, culling/, draw/, lod/, pass/, pipeline/, shader/
+├── resources/    fog.hpp, render_settings.hpp, render_stats.hpp
+├── serialization/ component_serializer.hpp, scene_serializer.hpp
+├── ui/           debug_ui.hpp, frame_timings.hpp
+├── utils/        logger.hpp, utils.hpp
+└── window/       window.hpp, window_plugin.hpp
 ```
+
+`src/componeng/` mirrors these directories; `example/src/{main,editor_main}.cpp`
+and `tests/test_*.cpp` hold the apps and tests. There is no top-level
+`components/`, `systems/`, or `core/window`/`core/ui` tree: window headers are
+`componeng::window`, UI headers are `componeng::ui`.
 
 ---
 
@@ -735,39 +737,39 @@ include/componeng/
 | **Variadic Templates** | `World::registerComponents<Ts...>()`, `Query<Req...>`, `World::addComponents<Ts...>()` |
 | **Fold Expressions** | Component registration `(this->registerComponent<Components>(), ...)` |
 | **`std::index_sequence`** | Query iteration with compile-time tuple unpacking |
-| **`std::unique_ptr`** | RAII management of registry, entity manager, system manager, archetype manager |
+| **`std::unique_ptr`** | `Engine` owns the `World` and plugins; resources and loaded GPU objects use RAII |
 | **Placement `new`** | Component construction in pre-allocated archetype memory |
 | **`std::type_index`** | Runtime type-to-ID mapping in `ComponentRegistry` |
 | **`std::bitset`** | Component signature tracking and archetype matching |
 | **Template Metaprogramming** | Signature generation, query type resolution, exclude patterns |
 | **Move Semantics** | Component forwarding with `std::forward<T>` |
-| **CRTP-like Patterns** | System registration with type name deduplication |
+| **Function-local statics** | One stable `ComponentID` index per type in `ComponentRegistry` |
 | **Custom Hash Functions** | `DrawKeyHash` for batch grouping in render system |
 
 ---
 
 ## Test Coverage
 
-| Test Suite | What It Tests |
-|------------|--------------|
-| `EntityManagerTest` | Entity ID allocation, recycling, record management |
-| `ComponentRegistryTest` | Type-to-ID mapping, signature generation, destructor storage for non-trivial types |
-| `ArchetypeTest` | Component column storage, entity add/remove, swap-remove behavior, multi-component archetypes |
-| `QueryTest` | Required/excluded component matching, iteration over matching archetypes, `exclude()` returning reference |
-| `CollisionTest` | AABB-AABB, Sphere-Sphere, AABB-Sphere overlap detection, collision normals, edge cases |
-| `WorldTest` | Entity lifecycle, add/remove components, archetype migration, swap-remove record repointing |
-| `SerializationTest` | Component round-tripping through JSON, scene save/load |
+CMake adds one test executable per file. The 25 default tests are:
+
+| Area | Executables (`tests/`) |
+|------|------------------------|
+| ECS | `test_entity_manager`, `test_component_registry`, `test_archetype`, `test_query`, `test_world` |
+| Physics | `test_collision`, `test_broad_phase` |
+| Serialization | `test_serialization` |
+| Rendering | `test_instance_data`, `test_transform_matrix_cache`, `test_render_pipeline`, `test_render_state_policy`, `test_shader_compiler`, `test_bundled_shaders`, `test_fake_device`, `test_culling`, `test_mesh`, `test_lod`, `test_procedural_instances`, `test_material_bindings` |
+| Support | `test_math`, `test_input`, `test_utils`, `test_audio`, `test_plugins` |
+
+With `COMPONENG_NETWORKING=ON`, `test_net`, `test_transport`, `test_net_archive`, `test_network`, `test_lan_discovery`, `test_session`, `test_object_sync`, `test_stun`, `test_nat_traversal` and `test_nat_plugin` are also built.
 
 ---
 
 ## Future Architecture Considerations
 
-From README.md future plans:
-- Custom math library (replace GLM)
-- Vulkan renderer backend alongside OpenGL
-- Spatial partitioning (BVH, octree) for physics broad-phase
-- Serialization system
+Remaining items from README.md:
+- Spatial partitioning (BVH/octree) for the physics broad phase; sweep and prune is used today
 - Animation system (skeletal)
-- Scripting integration (Lua)
-- Multi-threaded system execution
-- PBR material system
+- Scripting integration (Lua or custom DSL)
+- Stable, public-only API for games
+
+Already implemented: custom math, the Vulkan backend, serialization, parallel work inside systems (systems themselves run sequentially), PBR materials, and the standalone scene editor. Saving scenes from the editor is still TODO.

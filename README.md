@@ -31,7 +31,7 @@ A personal learning project built because existing engine documentation was over
 - Physics system with fixed timestep and collision detection
 - Audio via miniaudio
 - Scene serialization to JSON
-- Multi-threaded system execution
+- Thread-pool and parallel-query work inside systems (systems run sequentially)
 - ImGui debug overlay
 
 ## Tech Stack
@@ -40,21 +40,22 @@ A personal learning project built because existing engine documentation was over
 - **OpenGL 4.6** – rendering backend
 - **Vulkan 1.3** – rendering backend
 - **GLFW** – window and input management
+- **glslang** – shader compilation and reflection
 - **GLAD** – OpenGL function loading
 - **Dear ImGui** – debug UI
 - **stb_image** – texture loading
 - **miniaudio** – audio playback
 - **nlohmann/json** – json lib used in scene serialization
-- **CMake 3.10+** – build system
+- **CMake 3.25+** – build system
 - **GLM** – only used in test now
-- **fastgltf** – glTF model loading (future for animations)
 
 ## Dependencies
 
-Most dependencies are included in the repository under third_party.
+Most dependencies are vendored under `include/third_party` and `src/third_party`.
 However, you will need to have the following installed on your system:
-- GLM
-- GLFW
+- GLM (tests only)
+- GLFW 3.3
+- glslang
 - OpenGL 4.6 or Vulkan 1.3
 
 ## Building
@@ -71,7 +72,7 @@ make build
 ./build/example/Demo
 ```
 
-Controls: WASD to move, Space to move up, Shift to move down, Mouse to look, 0 to toggle cursor lock, Escape to quit.
+Controls: WASD to move, Space to move up, Left Shift to move down, Left Ctrl to sprint, mouse to look. Close the window to quit.
 
 ## Running the Editor
 
@@ -80,9 +81,9 @@ Controls: WASD to move, Space to move up, Shift to move down, Mouse to look, 0 t
 ```
 
 Open the **Editor** tab and click **Add Cube** to place a cube in front of the
-main camera. The editor runs input, its own simulation systems, presentation,
-and frame-end systems. It is a standalone scene-composition app: the scenes it
-writes can be loaded by a game.
+main camera. The editor runs all four system groups (PreUpdate, Simulation,
+Presentation, FrameEnd); its own tools are registered in Simulation. It is a
+standalone scene-composition app and does not currently save scenes.
 
 Editor camera controls:
 
@@ -91,7 +92,8 @@ Editor camera controls:
 | Hold right mouse | Look |
 | W / S | Forward / backward |
 | A / D | Strafe |
-| Q / E | Down / up |
+| Space | Up |
+| Left Ctrl | Down |
 | Shift | Move faster |
 | Mouse wheel | Zoom (dolly along the view direction) |
 | Escape while looking | Release the cursor without closing |
@@ -100,7 +102,8 @@ The editor starts with a normal cursor and has no gameplay bindings.
 
 ## Tests
 
-GoogleTest unit tests cover ECS core and collision detection. Run from the build directory:
+25 GoogleTest executables cover ECS, physics/collision, serialization, math,
+input, rendering, audio, and plugins. Run from the build directory:
 
 ```bash
 cd build
@@ -121,7 +124,7 @@ Deeper architecture notes are in [docs/DESIGN.md](docs/DESIGN.md), and usage doc
 - [x] Serialization system for saving/loading scenes
 - [ ] Animation system with skeletal animation
 - [ ] Scripting language integration (Lua or custom DSL)
-- [x] Multi-threaded system execution (thread pool + parallel queries)
+- [x] Thread-pool and parallel-query work inside systems (systems run sequentially)
 - [x] Material system with PBR shading
-- [ ] Scene editor
+- [x] Standalone scene editor (basic cube placement; saving from the editor is still TODO)
 - [ ] Stable API and expose only the public API for users to build games on top of ComponEng

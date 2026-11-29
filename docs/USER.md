@@ -55,8 +55,8 @@ int main() {
 ## Plugins
 
 Everything the engine does comes from a plugin: the window and render device
-(`WindowPlugin`), input and runtime desktop bindings, physics, the camera, audio
-and rendering. `DefaultPlugins` adds all of them. Your game is a plugin too, and
+(`WindowPlugin`), input, physics, the camera, audio and rendering.
+`DefaultPlugins` adds all of them. Your game is a plugin too, and
 so is networking if you use it. A plugin is a bundle of registrations
 (components, resources, systems and the order between them). It has no per-frame
 hook: per-frame work is a system the plugin registers.
@@ -65,14 +65,14 @@ hook: per-frame work is a system the plugin registers.
 class MyGame : public componeng::core::IPlugin {
 public:
     // When added: register things. Cheap; nothing is opened or loaded yet.
-    void build(Engine& engine) override;
+    void build(componeng::core::Engine& engine) override;
 
     // Once every plugin is built, before the first frame: create entities,
     // load assets, open sockets. Systems are created right after.
-    void ready(ecs::World& world) override;
+    void ready(componeng::ecs::World& world) override;
 
     // After the systems are destroyed, in reverse order: save state, clean up.
-    void cleanup(ecs::World& world) override;
+    void cleanup(componeng::ecs::World& world) override;
 };
 ```
 
@@ -100,9 +100,9 @@ opposite order, so your game cleans up first.
 Plugins are plain objects, so configuration is data on them:
 
 ```cpp
-core::DefaultPlugins plugins;
+componeng::core::DefaultPlugins plugins;
 plugins.window.title = "My game";
-plugins.disable<audio::AudioPlugin>();   // no audio at all
+plugins.disable<componeng::audio::AudioPlugin>();   // no audio at all
 engine.add(plugins).add(MyGame{}).run();
 ```
 
@@ -116,14 +116,15 @@ you disable the window it builds a default one.
 A reusable feature (networking is one) is a plugin plus its systems:
 
 ```cpp
-class ScoreboardPlugin : public core::IPlugin {
+class ScoreboardPlugin : public componeng::core::IPlugin {
 public:
     int maxPlayers = 8;                       // configuration
 
-    void build(core::Engine& engine) override {
-        engine.require<net::NetPlugin>();     // built, and cleaned up after, first
+    void build(componeng::core::Engine& engine) override {
+        engine.require<componeng::net::NetPlugin>();  // built, cleaned up after, first
         engine.world().setResource(Scoreboard{maxPlayers});
-        engine.world().registerSystem<ScoreboardSystem>(ecs::SystemGroup::Simulation);
+        engine.world().registerSystem<ScoreboardSystem>(
+            componeng::ecs::SystemGroup::Simulation);
     }
 };
 ```
@@ -134,7 +135,7 @@ arguments, add it yourself first, otherwise `require` throws.
 ### Running without a window
 
 With no `WindowPlugin` the engine has no window and `run()` uses a fixed-rate loop
-(60 per second) until a system calls `world.getResource<core::EngineControl>().requestExit()`.
+(60 per second) until a system calls `world.getResource<componeng::core::EngineControl>().requestExit()`.
 That is what a dedicated server or a test wants. `engine.initialize()`,
 `engine.update(dt)` and `engine.shutdown()` step the same thing by hand.
 
@@ -142,7 +143,8 @@ That is what a dedicated server or a test wants. `engine.initialize()`,
 
 ## Creating Components
 
-Components are plain old data (POD) structs. They define the data associated with entities.
+Components are plain old data (POD) structs with a unique `component_name`.
+They define the data associated with entities.
 
 ### Basic Component
 
@@ -154,12 +156,16 @@ Components are plain old data (POD) structs. They define the data associated wit
 namespace mygame {
 
 struct HealthComponent {
+    static constexpr const char *component_name = "HealthComponent";
+
     float current;
     float max;
     bool invulnerable = false;
 };
 
 struct VelocityComponent {
+    static constexpr const char *component_name = "VelocityComponent";
+
     componeng::core::Vec3 linear;
     componeng::core::Vec3 angular;
 };
@@ -172,7 +178,7 @@ struct VelocityComponent {
 Components must be registered before use. In your plugin's `build()`:
 
 ```cpp
-void build(core::Engine& engine) override {
+void build(componeng::core::Engine& engine) override {
     // Register your custom components
     engine.world().registerComponents<
         mygame::HealthComponent,
@@ -183,20 +189,20 @@ void build(core::Engine& engine) override {
 }
 ```
 
-**Note:** Built-in components (TransformComponent, MeshComponent, etc.) are already registered by the engine.
+**Note:** Built-in components (TransformComponent, MeshComponent, etc.) are registered by the built-in plugins (RenderPlugin, PhysicsPlugin, ...) when you use `DefaultPlugins`.
 
 ### Adding Components to Entities
 
 ```cpp
-void ready(ecs::World& world) override {
-    ecs::EntityID player = world.createEntity();
+void ready(componeng::ecs::World& world) override {
+    componeng::ecs::EntityID player = world.createEntity();
     
     // Add single component
     world.addComponent(player, mygame::HealthComponent{100.0f, 100.0f});
     
     // Add multiple components at once (more efficient)
     world.addComponents(player,
-        componeng::components::TransformComponent{
+        componeng::core::TransformComponent{
             .position = {0.0f, 0.0f, 0.0f},
             .rotation = {0.0f, 0.0f, 0.0f},
             .scale = {1.0f, 1.0f, 1.0f}
@@ -226,7 +232,7 @@ world.removeComponent<mygame::HealthComponent>(entity);
 
 ## Creating Systems
 
-Systems contain the logic that operates on entities. They inherit from `ecs::ISystem`.
+Systems contain the logic that operates on entities. They inherit from `componeng::ecs::ISystem`.
 
 ### Basic System
 
@@ -309,18 +315,19 @@ world.addSystemBefore<MySystem, CameraSystem>();        // MySystem runs before 
 
 Constraints are resolved when the systems are created, so they can be added in any
 order and before the other system is registered. An unknown system, a constraint
-that points into a later group, or a cycle throws at that point instead of being
-ignored. Systems are destroyed in reverse of the order they were created.
+that would put a "runs before" system in a later group than the other one, or a
+cycle throws at that point instead of being ignored. Systems are destroyed in
+reverse of the order they were created.
 
 ### Registering Systems
 
 In your plugin's `build()`:
 
 ```cpp
-void build(core::Engine& engine) override {
+void build(componeng::core::Engine& engine) override {
     // Register your system with a group
-    engine.world().registerSystem<mygame::HealthSystem>(ecs::SystemGroup::Simulation);
-    engine.world().registerSystem<mygame::DamageSystem>(ecs::SystemGroup::Simulation);
+    engine.world().registerSystem<mygame::HealthSystem>(componeng::ecs::SystemGroup::Simulation);
+    engine.world().registerSystem<mygame::DamageSystem>(componeng::ecs::SystemGroup::Simulation);
 }
 ```
 
@@ -329,9 +336,9 @@ void build(core::Engine& engine) override {
 The `SystemState` gives you access to the world and frame timing:
 
 ```cpp
-void MySystem::onUpdate(const ecs::SystemState& state) {
+void MySystem::onUpdate(const componeng::ecs::SystemState& state) {
     // Access world for queries, resources, etc.
-    ecs::World* world = state.world;
+    componeng::ecs::World* world = state.world;
     
     // Get frame delta time in seconds
     float dt = state.deltaTime;
@@ -375,9 +382,9 @@ world.query().write<mygame::HealthComponent>().each(
 ```cpp
 // Query entities with BOTH TransformComponent AND HealthComponent
 world.query()
-    .read<componeng::components::TransformComponent>()
+    .read<componeng::core::TransformComponent>()
     .write<mygame::HealthComponent>()
-    .each([](const componeng::components::TransformComponent& transform,
+    .each([](const componeng::core::TransformComponent& transform,
               mygame::HealthComponent& health) {
         // Process entities with both components
     });
@@ -394,9 +401,9 @@ If you need the entity ID (e.g., for adding/removing components):
 
 ```cpp
 world.query()
-    .read<componeng::components::TransformComponent, mygame::HealthComponent>()
-    .eachWithEntity([](ecs::EntityID entity,
-                        const componeng::components::TransformComponent& transform,
+    .read<componeng::core::TransformComponent, mygame::HealthComponent>()
+    .eachWithEntity([](componeng::ecs::EntityID entity,
+                        const componeng::core::TransformComponent& transform,
                         const mygame::HealthComponent& health) {
         if (health.current <= 0) {
             // Can now destroy entity if needed
@@ -411,9 +418,9 @@ Exclude entities that have certain components:
 ```cpp
 // Query all entities with TransformComponent EXCEPT those with ColliderComponent
 world.query()
-    .write<componeng::components::TransformComponent>()
-    .exclude<componeng::components::ColliderComponent>()
-    .each([](componeng::components::TransformComponent& transform) {
+    .write<componeng::core::TransformComponent>()
+    .exclude<componeng::physics::ColliderComponent>()
+    .each([](componeng::core::TransformComponent& transform) {
         // ...
     });
 ```
@@ -443,17 +450,17 @@ Resources are singleton or shared data accessible by any system. They're stored 
 
 | Resource | Purpose |
 |----------|---------|
-| `resources::InputState` | Keyboard/mouse input state |
-| `resources::ActionState` | Mapped action states (WASD, etc.) |
-| `resources::MainCamera` | Entity ID of the main camera |
+| `componeng::input::InputState` | Keyboard/mouse input state |
+| `componeng::input::ActionState` | Mapped action states (WASD, etc.) |
+| `componeng::camera::MainCamera` | Entity ID of the main camera |
 
 ### Accessing Resources
 
 ```cpp
-void MySystem::onUpdate(const ecs::SystemState& state) {
+void MySystem::onUpdate(const componeng::ecs::SystemState& state) {
     // Get input state
-    componeng::resources::InputState& input = 
-        state.world->get_resource<componeng::resources::InputState>();
+    componeng::input::InputState& input =
+        state.world->getResource<componeng::input::InputState>();
     
     // Check keys
     if (input.isKeyDown(GLFW_KEY_W)) {
@@ -469,15 +476,15 @@ void MySystem::onUpdate(const ecs::SystemState& state) {
 ### Using ActionState
 
 ```cpp
-void MySystem::onUpdate(const ecs::SystemState& state) {
-    auto& actions = state.world->get_resource<componeng::resources::ActionState>();
+void MySystem::onUpdate(const componeng::ecs::SystemState& state) {
+    auto& actions = state.world->getResource<componeng::input::ActionState>();
     
     // Check mapped actions
-    if (actions.down(componeng::resources::Action::MoveForward)) {
+    if (actions.down(componeng::input::Action::MoveForward)) {
         // Move forward
     }
     
-    if (actions.pressed(componeng::resources::Action::Jump)) {
+    if (actions.pressed(componeng::input::Action::Jump)) {
         // Jump just pressed this frame
     }
 }
@@ -488,13 +495,13 @@ void MySystem::onUpdate(const ecs::SystemState& state) {
 In your plugin's `build()` (or `ready()`):
 
 ```cpp
-void ready(ecs::World& world) override {
+void ready(componeng::ecs::World& world) override {
     // Set the main camera entity
-    ecs::EntityID camera = world.createEntity();
-    world.addComponent(camera, componeng::components::TransformComponent{});
-    world.addComponent(camera, componeng::components::CameraComponent{});
+    componeng::ecs::EntityID camera = world.createEntity();
+    world.addComponent(camera, componeng::core::TransformComponent{});
+    world.addComponent(camera, componeng::camera::CameraComponent{});
     
-    world.set_resource(componeng::resources::MainCamera{camera});
+    world.setResource(componeng::camera::MainCamera{camera});
 }
 ```
 
@@ -502,29 +509,40 @@ void ready(ecs::World& world) override {
 
 ## Working with Assets
 
-The AssetManager provides static methods to load and access shaders, textures, and meshes.
+`AssetManager` is a world resource (created by `RenderPlugin`) with instance
+methods that load and cache shaders, textures, and meshes.
 
 ### Loading Assets
 
-Assets are loaded on first access and cached. Load them early, in your plugin's `ready()` (the asset manager exists by then):
+Loads are finalized on first lookup and cached. Load your assets in your plugin's
+`ready()`, after `DefaultPlugins` (whose `RenderPlugin` creates the manager):
 
 ```cpp
-void ready(ecs::World& world) override {
-    using namespace componeng::renderer;
-    
-    // Load shaders (vertex, fragment, optional geometry)
-    AssetManager::loadShader(
-        "assets/shaders/my_shader.vert",
-        "assets/shaders/my_shader.frag",
+#include "componeng/renderer/asset/diffuse.hpp"
+
+void ready(componeng::ecs::World& world) override {
+    auto& assets = world.getResource<componeng::renderer::AssetManager>();
+    using componeng::utils::Utils;
+
+    // Load shaders (vertex, fragment; no geometry shader is supported)
+    assets.loadShader(
+        Utils::getAssetPath("assets/shaders/my_shader.vert").c_str(),
+        Utils::getAssetPath("assets/shaders/my_shader.frag").c_str(),
         nullptr,
         "my_shader"
     );
     
     // Load texture (alpha = true for RGBA, false for RGB)
-    AssetManager::loadTexture("assets/textures/player.png", true, "player");
+    assets.loadTexture(Utils::getAssetPath("assets/textures/player.png").c_str(),
+                       true, "player");
     
     // Load mesh (wavefront .obj)
-    AssetManager::loadMesh("assets/models/player.obj", "player");
+    assets.loadMesh(Utils::getAssetPath("assets/models/player.obj").c_str(),
+                    "player");
+
+    // Bind the shader and texture to a material name
+    assets.registerMaterial<componeng::renderer::DiffuseMaterial>(
+        "player", "my_shader", "player");
 }
 ```
 
@@ -534,12 +552,12 @@ void ready(ecs::World& world) override {
 using namespace componeng::renderer;
 
 // Get the AssetManager from the world
-auto& assetManager = world.getResource<AssetManager>();
+auto& assetManager = world.getResource<componeng::renderer::AssetManager>();
 
 // Get asset IDs by name
-core::HandleID shaderID = assetManager.getShaderID("my_shader");
-core::HandleID textureID = assetManager.getTextureID("player");
-core::HandleID meshID = assetManager.getMeshID("player");
+componeng::core::HandleID shaderID = assetManager.getShaderID("my_shader");
+componeng::core::HandleID textureID = assetManager.getTextureID("player");
+componeng::core::HandleID meshID = assetManager.getMeshID("player");
 
 // Get const references to use
 const Shader& shader = assetManager.getShader(shaderID);
@@ -550,37 +568,32 @@ const Mesh& mesh = assetManager.getMesh(meshID);
 ### Using Assets with Components
 
 ```cpp
-void ready(ecs::World& world) override {
-    using namespace componeng;
-    using namespace componeng::components;
-    using namespace componeng::renderer;
-    
-    ecs::EntityID entity = world.createEntity();
+void ready(componeng::ecs::World& world) override {
+    componeng::ecs::EntityID entity = world.createEntity();
     world.addComponents(entity,
-        TransformComponent{
+        componeng::core::TransformComponent{
             .position = {0.0f, 0.0f, 0.0f},
             .rotation = {0.0f, 0.0f, 0.0f},
             .scale = {1.0f, 1.0f, 1.0f}
         },
-        MeshComponent{
-            .meshID = AssetManager::getMeshID("player"),
-            .visible = true
-        },
-        MaterialComponent{
-            .color = {1.0f, 1.0f, 1.0f},
-            .textureID = AssetManager::getTextureID("player"),
-            .shaderID = AssetManager::getShaderID("my_shader")
-        }
+        componeng::renderer::MeshComponent{.meshName = "player"},
+        componeng::renderer::MaterialComponent{.materialName = "player"},
+        componeng::renderer::ColorComponent{.color = {1.0f, 1.0f, 1.0f, 1.0f}}
     );
 }
 ```
 
+`meshName`/`materialName` are the asset names; the engine resolves
+`MeshComponent::meshID` and `MaterialComponent::materialID` at runtime. A
+material's texture and shader come from the registered material, not from fields
+on `MaterialComponent`.
+
 ### Assets outside the engine tree
 
-`Utils::getAssetPath("assets/...")` resolves against the engine's own source
-tree. A game that keeps its assets elsewhere registers its root once, before
-`Engine::run()` (or `initialize()`); roots added this way are searched first (newest first), then
-the engine's:
+`Utils::getAssetPath("assets/...")` resolves a relative path to an absolute one.
+A game that keeps its assets elsewhere registers its root once, before
+`Engine::run()` (or `initialize()`); roots added this way are searched first
+(newest first), then assets next to the executable, then the engine's source tree:
 
 ```cpp
 componeng::utils::Utils::addAssetRoot("/path/to/mygame");   // contains assets/...
@@ -589,13 +602,13 @@ std::string shader = componeng::utils::Utils::getAssetPath("assets/shaders/my.ve
 
 ### Level of detail
 
-Give an entity a `renderer::LodComponent` next to its `MeshComponent`. The
-`LodSystem` (registered by the engine) picks the first level whose mesh exists
+Give an entity a `componeng::renderer::LodComponent` next to its `MeshComponent`.
+The `LodSystem` (registered by `RenderPlugin`) picks the first level whose mesh exists
 and whose range covers the entity's distance to the camera, and hides it beyond
 the last:
 
 ```cpp
-renderer::LodComponent lod;
+componeng::renderer::LodComponent lod;
 lod.mesh[0] = assets.getMeshID("tree_lod0");  lod.distance[0] = 40.0f;
 lod.mesh[1] = assets.getMeshID("tree_lod1");  lod.distance[1] = 120.0f;
 // beyond 120 m the entity is hidden
@@ -609,15 +622,16 @@ and ranges.
 To choose levels by how much of the screen an entity covers instead of by
 metres, set `lod.size` (the object's extent in model space) and a
 `screenHeight[k]` threshold per level. The entity's height on screen as a
-fraction of the screen's is `size * max(scale) / (2 * distance * tan(fov / 2))`,
+fraction of the screen's is `size * max(|scale|) / (2 * distance * tan(fov / 2))`,
 level `k` holds while it is at least `screenHeight[k]`, and a threshold of 0
 never gives up:
 
 ```cpp
-renderer::LodComponent lod;
+componeng::renderer::LodComponent lod;
 lod.size = 6.0f;                                           // a 6 m tall tree
 lod.mesh[0] = assets.getMeshID("tree_lod0");
-lod.screenHeight[0] = renderer::lodScreenHeight(6.0f, 40.0f, 70.0f);   // until 40 m
+lod.screenHeight[0] =
+    componeng::renderer::lodScreenHeight(6.0f, 40.0f, 70.0f); // until 40 m
 lod.mesh[1] = assets.getMeshID("tree_lod1");
 lod.screenHeight[1] = 0.0f;                                // never hidden
 ```
@@ -625,7 +639,8 @@ lod.screenHeight[1] = 0.0f;                                // never hidden
 Unlike metres, this lets big objects keep their detail further away than small
 ones and follows the camera's field of view, and it does not depend on the
 window's resolution. `lodScreenHeight(worldSize, distance, fov)` gives the
-threshold for a switch at a distance you have in mind.
+threshold for a switch at a distance you have in mind, with
+`worldSize = size * max(|scale|)`.
 
 #### Cross-fading between levels
 
@@ -636,7 +651,7 @@ extra instance for a fraction of a second. Two `RenderSettings` fields control
 it:
 
 ```cpp
-auto &settings = world.getResource<resources::RenderSettings>();
+auto &settings = world.getResource<componeng::resources::RenderSettings>();
 settings.lodDither = false;        // back to the hard switch
 settings.lodFadeSeconds = 0.5f;    // default 0.35; 0 also means instant
 ```
@@ -675,10 +690,12 @@ data such as heights or densities rather than colour:
 
 ```cpp
 std::vector<float> heights = bakeHeights();               // 512 x 512
-renderer::api::TextureDesc desc;
+componeng::renderer::api::TextureDesc desc;
 desc.mipmaps = false;                                     // data, not colour
-desc.minFilter = desc.magFilter = renderer::api::TextureFilter::Linear;
-assets.createTexture("heights", 512, 512, renderer::api::TextureFormat::R32F,
+desc.minFilter = desc.magFilter =
+    componeng::renderer::api::TextureFilter::Linear;
+assets.createTexture("heights", 512, 512,
+                     componeng::renderer::api::TextureFormat::R32F,
                      heights.data(), desc);
 
 // Later: overwrite a region in place (rejected if it leaves the texture).
@@ -731,10 +748,10 @@ parameters:
 
 ```cpp
 world.addComponents(field,
-    core::TransformComponent{},
-    renderer::MeshComponent{.meshName = "blade"},
-    renderer::MaterialComponent{.materialName = "grass"},
-    renderer::ProceduralInstancesComponent{.count = 200000});
+    componeng::core::TransformComponent{},
+    componeng::renderer::MeshComponent{.meshName = "blade"},
+    componeng::renderer::MaterialComponent{.materialName = "grass"},
+    componeng::renderer::ProceduralInstancesComponent{.count = 200000});
 ```
 
 ```glsl
@@ -787,9 +804,9 @@ struct DeathEvent {
 ### Emitting Events
 
 ```cpp
-void MySystem::onUpdate(const ecs::SystemState& state) {
+void MySystem::onUpdate(const componeng::ecs::SystemState& state) {
     // Emit an event
-    state.world->emit_event<mygame::DamageEvent>({
+    state.world->emitEvent<mygame::DamageEvent>({
         .target = targetEntity,
         .attacker = attackerEntity,
         .amount = 10.0f
@@ -802,9 +819,9 @@ void MySystem::onUpdate(const ecs::SystemState& state) {
 Events are stored double-buffered. Read them in a system:
 
 ```cpp
-void DamageSystem::onUpdate(const ecs::SystemState& state) {
-    // Get all DamageEvents from this frame
-    const auto& events = state.world->get_events<mygame::DamageEvent>();
+void DamageSystem::onUpdate(const componeng::ecs::SystemState& state) {
+    // Get the DamageEvents emitted before this frame (buffers swap after each update)
+    const auto& events = state.world->getEvents<mygame::DamageEvent>();
     
     for (const auto& event : events) {
         // Process each event
@@ -813,7 +830,7 @@ void DamageSystem::onUpdate(const ecs::SystemState& state) {
         
         if (health.current <= 0) {
             // Emit death event
-            state.world->emit_event<mygame::DeathEvent>({event.target});
+            state.world->emitEvent<mygame::DeathEvent>({event.target});
         }
     }
 }
@@ -839,7 +856,7 @@ target_link_libraries(MyGame PRIVATE ComponEngNet)   # brings ComponEng along
 ```cpp
 #include "componeng/net/net_plugin.hpp"
 
-engine.add(DefaultPlugins{})
+engine.add(componeng::core::DefaultPlugins{})
       .add(componeng::net::NetPlugin{})   // the resources and the system, once
       .add(MyGame{});
 ```
@@ -848,8 +865,8 @@ engine.add(DefaultPlugins{})
 resources and registers a system that updates them each frame ahead of the
 systems that read the results. On cleanup it leaves the session and closes the
 network. No socket is opened until you call `Network::open`. The build option
-`COMPONENG_NETWORKING` (default ON) controls whether `ComponEngNet` and its tests
-are built at all.
+`COMPONENG_NETWORKING` (default OFF) controls whether `ComponEngNet`,
+`ComponEngNetNat` and their tests are built at all.
 
 ### Defining messages
 
@@ -877,18 +894,18 @@ sensible value is up to the game.
 ### Opening, connecting, sending
 
 ```cpp
-auto &net = world.getResource<componeng::net::Network>();
+auto &network = world.getResource<componeng::net::Network>();
 
-net.registerMessage<MoveMessage>();                 // reliable, in order
-net.registerMessage<CursorMessage>(net::Channel::Unreliable); // may be lost
-net::TransportConfig config;
+network.registerMessage<MoveMessage>();                 // reliable, in order
+network.registerMessage<CursorMessage>(componeng::net::Channel::Unreliable); // may be lost
+componeng::net::TransportConfig config;
 config.protocolId = 0x4D594741;      // required: a number of your game's own
-net.open(7777, config);              // port 0 picks a free one
-net.setAcceptIncoming(true);         // on the peer that others join
+network.open(7777, config);          // port 0 picks a free one
+network.setAcceptIncoming(true);     // on the peer that others join
 
-net.connect("192.168.1.20:7777");    // on the peer that joins (numeric IP)
-net.send(peer, MoveMessage{12, 28, 0});
-net.broadcast(MoveMessage{12, 28, 0});             // every connected peer
+network.connect("192.168.1.20:7777"); // on the peer that joins (numeric IP)
+network.send(peer, MoveMessage{12, 28, 0});
+network.broadcast(MoveMessage{12, 28, 0});         // every connected peer
 ```
 
 `protocolId` identifies your game (and its protocol version): peers with another
@@ -902,13 +919,15 @@ anything that must arrive exactly once and in order (a chess move), and
 As callbacks (run during the network update), as ECS events, or both:
 
 ```cpp
-net.onMessage<MoveMessage>([](const net::Address &from, const MoveMessage &m) { ... });
-net.onPeerConnected([](const net::Address &peer) { ... });
+network.onMessage<MoveMessage>([](const componeng::net::Address &from,
+                                 const MoveMessage &m) { ... });
+network.onPeerConnected([](const componeng::net::Address &peer) { ... });
 
 // ECS events are opt in per message type, through the EcsBridge:
-world.getResource<net::EcsBridge>().forward<MoveMessage>(net);
+world.getResource<componeng::net::EcsBridge>().forward<MoveMessage>(network);
 // then, in a system, readable the frame after they arrive:
-for (const auto &e : world.getEvents<events::MessageReceivedEvent<MoveMessage>>())
+for (const auto &e : world.getEvents<
+                         componeng::events::MessageReceivedEvent<MoveMessage>>())
   use(e.from, e.message);
 // Peer events (PeerConnectedEvent, PeerDisconnectedEvent, ConnectFailedEvent) and
 // session events need no opt-in once NetPlugin has been added
@@ -917,7 +936,7 @@ for (const auto &e : world.getEvents<events::MessageReceivedEvent<MoveMessage>>(
 
 `NetPlugin`'s system runs the network every frame. The networking core does not depend
 on the ECS, so it can also be used without `NetPlugin`: construct a
-`Network` yourself and call `net.update(now)` with seconds from a steady clock.
+`Network` yourself and call `network.update(now)` with seconds from a steady clock.
 
 ### Sessions: more than two peers
 
@@ -927,21 +946,26 @@ to every other (a mesh). Peers are named by `PeerId` (the host is 0, then 1, 2,
 ...), and ids are not reused while the session lives.
 
 ```cpp
-auto &session = world.getResource<net::Session>();
-session.registerMessage<PieceMoved>();      // instead of net.registerMessage
-net.open(7777);
+auto &network = world.getResource<componeng::net::Network>();
+auto &session = world.getResource<componeng::net::Session>();
+session.registerMessage<PieceMoved>();      // instead of network.registerMessage
+componeng::net::TransportConfig config;
+config.protocolId = 0x4D594741;             // required
+network.open(7777, config);
 
 session.host({.name = "Jigsaw night"});     // peer 0
 // or, on another machine:
 session.join("192.168.1.20:7777");
 
 session.onJoined([] { /* in, and connected to everyone */ });
-session.onPeerJoined([](net::PeerId id) { ... });
-session.onPeerLeft([](net::PeerId id, net::DisconnectReason why) { ... });
+session.onPeerJoined([](componeng::net::PeerId id) { ... });
+session.onPeerLeft([](componeng::net::PeerId id,
+                     componeng::net::DisconnectReason why) { ... });
 
 session.broadcast(PieceMoved{...});         // to every other peer
 session.send(2, PieceMoved{...});           // to peer 2
-session.onMessage<PieceMoved>([](net::PeerId from, const PieceMoved &m) { ... });
+session.onMessage<PieceMoved>([](componeng::net::PeerId from,
+                                const PieceMoved &m) { ... });
 ```
 
 The **leader** is the one peer that admits joiners and answers LAN searches:
@@ -966,13 +990,16 @@ struct Piece {
   bool placed = false;
   template <typename Ar> void serialize(Ar &ar) { ar(x, y, placed); }
 };
-net::SharedObjects<Piece> pieces(session, "jigsaw.pieces"); // same name on every peer
+auto &session = world.getResource<componeng::net::Session>();
+componeng::net::SharedObjects<Piece> pieces(session, "jigsaw.pieces"); // same name on every peer
 
 pieces.add(pieces.newId(), Piece{...});        // e.g. the host, once, at the start
 
 pieces.claim(id);                              // on mouse down: ask for it
-pieces.onOwnerChanged([&](net::ObjectId id, net::PeerId owner) { ... });
-pieces.onClaimDenied([&](net::ObjectId id, net::PeerId owner) { ... });
+pieces.onOwnerChanged([&](componeng::net::ObjectId id,
+                          componeng::net::PeerId owner) { ... });
+pieces.onClaimDenied([&](componeng::net::ObjectId id,
+                         componeng::net::PeerId owner) { ... });
 
 if (pieces.ownedByMe(id)) pieces.update(id, Piece{x, y, false}); // each frame while dragging
 pieces.release(id, Piece{x, y, snapped});      // on mouse up: final state, object is free
@@ -1000,10 +1027,12 @@ A hosting session answers LAN searches by default (`SessionConfig::advertiseOnLa
 To list them, use the world's `LanBrowser`:
 
 ```cpp
-auto &browser = world.getResource<net::LanBrowser>();
-browser.start(net.config().protocolId);     // same value on every peer of a game
+auto &network = world.getResource<componeng::net::Network>();
+auto &session = world.getResource<componeng::net::Session>();
+auto &browser = world.getResource<componeng::net::LanBrowser>();
+browser.start(network.config().protocolId); // same value on every peer of a game
 // each frame, until the player picks one:
-for (const net::LanSessionInfo &s : browser.sessions())
+for (const componeng::net::LanSessionInfo &s : browser.sessions())
   show(s.name, s.peers, s.maxPeers);
 session.join(chosen);                       // a LanSessionInfo
 ```
@@ -1034,19 +1063,22 @@ add `NatPlugin` (it requires `NetPlugin`), which creates a `NatTraversal` for th
 plays on a LAN leaves it out.
 
 ```cpp
-auto &net = world.getResource<net::Network>();
-auto &nat = world.getResource<net::NatTraversal>();   // from NatPlugin
-net.open(0, config);
-nat.onDiscovery([&](bool ok, const net::NatInfo &info) {
+auto &network = world.getResource<componeng::net::Network>();
+auto &session = world.getResource<componeng::net::Session>();
+auto &nat = world.getResource<componeng::net::NatTraversal>(); // from NatPlugin
+componeng::net::TransportConfig config;
+config.protocolId = 0x4D594741;             // required
+network.open(0, config);
+nat.onDiscovery([&](bool ok, const componeng::net::NatInfo &info) {
   if (ok) show(nat.inviteCode());           // "0K10-R218-2E45-0": give this to the other player
 });
 nat.discoverPublicAddress();                // a second or two
 
 // The player being joined, once they have the joiner's code:
-session.expectJoiner(addressFromCode);      // or net.punch(address) without a session
+session.expectJoiner(addressFromCode);      // or network.punch(address) without a session
 // The joiner, with the host's code:
-net::Address host;
-if (net::decodeInvite(codeTypedByPlayer, host))
+componeng::net::Address host;
+if (componeng::net::decodeInvite(codeTypedByPlayer, host))
   session.join(host);
 ```
 
@@ -1082,14 +1114,14 @@ Here's a simplified version of how the example game works:
 
 ```cpp
 // main.cpp
+#include "componeng/core/default_plugins.hpp"
 #include "componeng/core/engine.hpp"
-#include "componeng/core/game.hpp"
-#include "componeng/components/transform_component.hpp"
-#include "componeng/components/mesh_component.hpp"
-#include "componeng/components/material_component.hpp"
-#include "componeng/components/rigidbody_component.hpp"
-#include "componeng/components/collider_component.hpp"
-#include "componeng/renderer/asset_manager.hpp"
+#include "componeng/core/transform_component.hpp"
+#include "componeng/ecs/world.hpp"
+#include "componeng/physics/collider_component.hpp"
+#include "componeng/physics/rigidbody_component.hpp"
+#include "componeng/renderer/component/material_component.hpp"
+#include "componeng/renderer/component/mesh_component.hpp"
 
 #include "player_controller.hpp"  // Custom system
 
@@ -1108,27 +1140,23 @@ public:
             float z = static_cast<float>(i / 10) * 2.0f;
             
             world.addComponents(entity,
-                componeng::components::TransformComponent{
+                componeng::core::TransformComponent{
                     .position = {x, 10.0f, z},
                     .rotation = {0.0f, 0.0f, 0.0f},
                     .scale = {1.0f, 1.0f, 1.0f}
                 },
-                componeng::components::MeshComponent{
-                    .meshID = componeng::renderer::AssetManager::getMeshID("cube"),
-                    .visible = true
+                componeng::renderer::MeshComponent{.meshName = "cube"},
+                componeng::renderer::MaterialComponent{.materialName = "default_diffuse"},
+                componeng::renderer::ColorComponent{
+                    .color = {1.0f, 0.5f, 0.2f, 1.0f}
                 },
-                componeng::components::MaterialComponent{
-                    .color = {1.0f, 0.5f, 0.2f, 1.0f},
-                    .textureID = componeng::renderer::AssetManager::getTextureID("white"),
-                    .shaderID = componeng::renderer::AssetManager::getShaderID("default")
-                },
-                componeng::components::RigidBodyComponent{
-                    .type = componeng::components::RigidBodyComponent::Dynamic,
+                componeng::physics::RigidBodyComponent{
+                    .type = componeng::physics::RigidBodyComponent::Type::Dynamic,
                     .mass = 1.0f,
                     .restitution = 0.5f
                 },
-                componeng::components::ColliderComponent{
-                    .type = componeng::components::ColliderType::Box,
+                componeng::physics::ColliderComponent{
+                    .type = componeng::physics::ColliderType::Box,
                     .transform = {
                         .position = {0.0f, 0.0f, 0.0f},
                         .rotation = {0.0f, 0.0f, 0.0f},
@@ -1158,7 +1186,7 @@ int main() {
 ### Adding/Removing Components at Runtime
 
 ```cpp
-void PowerUpSystem::onUpdate(const ecs::SystemState& state) {
+void PowerUpSystem::onUpdate(const componeng::ecs::SystemState& state) {
     state.world->query().write<mygame::PowerUpComponent>().each(
         [state](mygame::PowerUpComponent& powerUp) {
             powerUp.duration -= state.deltaTime;
@@ -1174,13 +1202,15 @@ void PowerUpSystem::onUpdate(const ecs::SystemState& state) {
 ### Creating Entities from Templates
 
 ```cpp
-ecs::EntityID createEnemy(ecs::World& world, const Vec3& position) {
-    ecs::EntityID enemy = world.createEntity();
+componeng::ecs::EntityID createEnemy(componeng::ecs::World& world,
+                                     const componeng::core::Vec3& position) {
+    componeng::ecs::EntityID enemy = world.createEntity();
     world.addComponents(enemy,
-        TransformComponent{.position = position},
-        MeshComponent{.meshID = AssetManager::getMeshID("enemy")},
-        HealthComponent{50.0f, 50.0f},
-        AIComponent{}
+        componeng::core::TransformComponent{.position = position},
+        componeng::renderer::MeshComponent{.meshName = "enemy"},
+        componeng::renderer::MaterialComponent{.materialName = "default_diffuse"},
+        mygame::HealthComponent{50.0f, 50.0f},
+        mygame::AIComponent{}
     );
     return enemy;
 }
@@ -1189,11 +1219,13 @@ ecs::EntityID createEnemy(ecs::World& world, const Vec3& position) {
 ### Frame-Rate Independent Movement
 
 ```cpp
-void MovementSystem::onUpdate(const ecs::SystemState& state) {
-    state.world->query().write<TransformComponent>().read<VelocityComponent>().each(
-        [state](TransformComponent& transform, const VelocityComponent& velocity) {
+void MovementSystem::onUpdate(const componeng::ecs::SystemState& state) {
+    state.world->query()
+        .write<componeng::core::TransformComponent>()
+        .read<mygame::VelocityComponent>()
+        .each([state](componeng::core::TransformComponent& transform,
+                      const mygame::VelocityComponent& velocity) {
             transform.position += velocity.linear * state.deltaTime;
-        }
-    );
+        });
 }
 ```

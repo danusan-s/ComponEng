@@ -1,10 +1,10 @@
 # ComponEng — Game Development Guide
 
-This is a hands-on guide to building a game with ComponEng, a C++17 ECS-based engine
-using the OpenGL 4.6 or Vulkan backend. It walks through the full pipeline: project setup, the game entry
+This is a hands-on guide to building a game with ComponEng, a C++23 ECS-based engine
+using the OpenGL 4.6 or Vulkan 1.3 backend. It walks through the full pipeline: project setup, the game entry
 point, components, systems, queries, resources, assets, physics, audio, events, and
-a complete worked example. It ends with a section on what the engine would need to
-render a high-quality forest scene (grass, lighting, etc.).
+a complete worked example. It ends with a section on what a high-quality forest still
+needs (grass, lighting, etc.).
 
 > Existing reference docs: `docs/USER.md` (API reference) and `docs/DESIGN.md`
 > (architecture). This guide is task-oriented: "how do I make a game?"
@@ -14,18 +14,19 @@ render a high-quality forest scene (grass, lighting, etc.).
 ## 1. Project setup
 
 ComponEng is a CMake project. Most third-party dependencies are vendored under
-`include/third_party` and `src/third_party`. You only need GLM, GLFW, and OpenGL
-installed on your system.
+`include/third_party` and `src/third_party`. System dependencies are GLFW 3.3,
+OpenGL, glslang, and Vulkan 1.3 for the default backend
+(`-DRENDERER_BACKEND=opengl` skips Vulkan); GLM is test-only.
 
 ```bash
 git clone <repository-url>
 cd ComponEng
-make build          # builds libComponEng.a + Demo/Editor + tests
+make build          # builds ComponEng, ComponEd, Demo, Editor and tests
 ./build/example/Demo
 ```
 
-Controls: WASD + Space/Shift to move, mouse to look, 0 to toggle cursor lock,
-Escape to quit.
+Controls: WASD to move, Space to move up, Left Shift to move down, Left Ctrl to
+sprint, mouse to look. Close the window to quit.
 
 The editor starts with a normal cursor:
 
@@ -33,10 +34,10 @@ The editor starts with a normal cursor:
 ./build/example/Editor
 ```
 
-Controls: hold right mouse to look, WASD to fly, Q/E to move down/up, Shift to
-move faster, mouse wheel to zoom (dolly), Escape while looking to release the
-cursor. It is a standalone scene-composition app; the scenes it writes can be
-loaded by a game.
+Controls: hold right mouse to look, WASD to fly, Space up, Left Ctrl down,
+Shift to move faster, mouse wheel to zoom (dolly), Escape while looking to
+release the cursor. It is a standalone editor app with no game plugins and no
+scene saving yet.
 
 To make your own game, create a new executable target (or add to the example
 folder) that links against `ComponEng` and includes the engine headers:
@@ -95,7 +96,8 @@ reverse order. A plugin's `build()` runs as soon as it is added.
 
 Plugins are also how features are packaged. `plugins.disable<audio::AudioPlugin>()`
 drops one from the defaults, `engine.require<OtherPlugin>()` inside `build()`
-declares a dependency, and without `WindowPlugin` the engine runs headless.
+declares a dependency. Headless means omitting both `WindowPlugin` and
+`RenderPlugin`; leaving `RenderPlugin` on supplies a default `WindowPlugin`.
 See the User Guide's Plugins section.
 
 ---
@@ -129,9 +131,10 @@ struct VelocityComponent {
 
 ### Register components
 
-Built-in components (Transform, Mesh, Material, Color, Camera, RigidBody, Collider,
-Audio, DirectionalLight, PointLight) are registered by the engine automatically.
-Register your own in `build()`:
+Built-in components (Transform, Mesh, Material, Color, DirectionalLight, Skybox,
+LOD, ProceduralInstances, Camera, RigidBody, Collider and Audio) are registered by
+their plugins automatically. `PointLightComponent` exists but is not registered or
+used by the renderer. Register your own in `build()`:
 
 ```cpp
 world.registerComponents<
@@ -140,8 +143,8 @@ world.registerComponents<
 >();
 ```
 
-> Limit: `MAX_COMPONENTS = 32` distinct component types, `MAX_ENTITIES = 10000`,
-> `MAX_ARCHETYPES = 64`. Keep this in mind for large worlds.
+> Limit: `MAX_COMPONENTS = 64` distinct component types, `MAX_ENTITIES = 100000`,
+> `MAX_ARCHETYPES = 256`. Keep this in mind for large worlds.
 
 ### Add components to an entity
 
@@ -149,7 +152,7 @@ world.registerComponents<
 ecs::EntityID player = world.createEntity();
 
 world.addComponents(player,
-    componeng::components::TransformComponent{
+    componeng::core::TransformComponent{
         .position = {0.0f, 2.0f, 0.0f},
         .rotation = {0.0f, 0.0f, 0.0f},
         .scale    = {1.0f, 1.0f, 1.0f}
@@ -261,25 +264,25 @@ arguments follow declaration order.
 
 ```cpp
 // All entities with a Transform, read-only
-world.query().read<componeng::components::TransformComponent>().each(
-    [](const componeng::components::TransformComponent& t) { /* ... */ }
+world.query().read<componeng::core::TransformComponent>().each(
+    [](const componeng::core::TransformComponent& t) { /* ... */ }
 );
 
 // Entities with Transform (read) AND Mesh (modified)
 world.query()
-    .read<componeng::components::TransformComponent>()
+    .read<componeng::core::TransformComponent>()
     .write<componeng::renderer::MeshComponent>()
     .each([](const auto& transform, auto& mesh) { /* ... */ });
 
 // With entity ID (needed to add/remove/destroy entities)
-world.query().read<componeng::components::TransformComponent>()
+world.query().read<componeng::core::TransformComponent>()
     .eachWithEntity([](ecs::EntityID e, const auto& transform) {
         if (shouldDie(e)) world.destroyEntity(e);
     });
 
 // Exclude entities with a component
-world.query().write<componeng::components::TransformComponent>()
-    .exclude<componeng::components::ColliderComponent>()
+world.query().write<componeng::core::TransformComponent>()
+    .exclude<componeng::physics::ColliderComponent>()
     .each([](auto& transform) { /* ... */ });
 
 // Parallel over the thread pool
@@ -305,21 +308,23 @@ Resources are singletons shared across systems, stored in the World by type.
 
 | Resource | Purpose |
 |----------|---------|
-| `resources::InputState` | Raw keyboard / mouse state |
-| `resources::ActionState` | Mapped actions (MoveForward, Jump, Sprint...) |
-| `resources::MainCamera` | Entity ID of the active camera |
+| `input::InputState` | Raw keyboard / mouse state |
+| `input::ActionState` | Mapped actions (MoveForward, Jump, Sprint...) |
+| `camera::MainCamera` | Entity ID of the active camera |
 | `renderer::AssetManager` | Loaded shaders, textures, meshes, materials |
 | `audio::AudioManager` | Sound playback |
+| `resources::Fog` | Fog colour and distances passed to shaders |
+| `resources::RenderSettings` | Depth pre-pass, LOD fade, FXAA, render scale |
 | `renderer::rhi::IDevice` | GPU backend (Vulkan or OpenGL 4.6) |
 
 ### Accessing resources
 
 ```cpp
-auto& input  = state.world->getResource<componeng::resources::InputState>();
-auto& actions= state.world->getResource<componeng::resources::ActionState>();
+auto& input  = state.world->getResource<componeng::input::InputState>();
+auto& actions= state.world->getResource<componeng::input::ActionState>();
 auto& cam    = state.world->getResource<componeng::camera::MainCamera>();
 
-if (actions.down(componeng::resources::Action::MoveForward)) { /* ... */ }
+if (actions.down(componeng::input::Action::MoveForward)) { /* ... */ }
 float mx = input.getMouseDeltaX();
 float my = input.getMouseDeltaY();
 ```
@@ -329,10 +334,10 @@ float my = input.getMouseDeltaY();
 ```cpp
 ecs::EntityID camera = world.createEntity();
 world.addComponents(camera,
-    componeng::components::TransformComponent{},
+    componeng::core::TransformComponent{},
     camera::CameraComponent{.fov = 45.0f, .aspectRatio = 16.0f/9.0f,
                             .nearPlane = 0.1f, .farPlane = 10000.0f});
-world.setResource(componeng::resources::MainCamera{camera});
+world.setResource(componeng::camera::MainCamera{.entity = camera});
 ```
 
 Or set a custom resource:
@@ -347,34 +352,42 @@ auto& settings = world.getResource<GameSettings>();
 
 ## 7. Working with assets
 
-`renderer::AssetManager` loads shaders, textures, meshes, and materials on first
-access and caches them by name. All access is static.
+`renderer::AssetManager` loads shaders, textures, meshes, and materials and caches
+them by name. It is a World resource; `RenderPlugin` creates it in `ready()`.
 
-Load assets early, in `ready()`:
+Load assets in `ready()`. Resolve paths with `utils::Utils::getAssetPath` so they
+work from any build directory:
 
 ```cpp
-using namespace componeng::renderer;
+#include "componeng/utils/utils.hpp"
 
-AssetManager::loadShader(
-    "assets/shaders/forest.vert",
-    "assets/shaders/forest.frag",
+using namespace componeng;
+
+auto &assets = world.getResource<renderer::AssetManager>();
+
+assets.loadShader(
+    utils::Utils::getAssetPath("assets/shaders/forest.vert").c_str(),
+    utils::Utils::getAssetPath("assets/shaders/forest.frag").c_str(),
     nullptr, "forest");
-AssetManager::loadTexture("assets/textures/grass.png", true, "grass");
-AssetManager::loadMesh("assets/models/tree.obj", "tree");
+assets.loadTexture(
+    utils::Utils::getAssetPath("assets/textures/grass.png").c_str(), true,
+    "grass");
+assets.loadMesh(
+    utils::Utils::getAssetPath("assets/models/tree.obj").c_str(), "tree");
 
 // Register a material (shader + texture pair)
-AssetManager::registerMaterial<renderer::DiffuseMaterial>(
-    "grass_mat", "forest", "grass");
+assets.registerMaterial<renderer::DiffuseMaterial>("grass_mat", "forest",
+                                                   "grass");
 ```
 
 Access by ID:
 
 ```cpp
-auto& assetManager = world.getResource<renderer::AssetManager>();
-core::HandleID meshID   = assetManager.getMeshID("tree");
-core::HandleID texID    = assetManager.getTextureID("grass");
-core::HandleID shaderID = assetManager.getShaderID("forest");
-core::HandleID matID    = assetManager.getMaterialID("grass_mat");
+auto &assets = world.getResource<renderer::AssetManager>();
+componeng::core::HandleID meshID   = assets.getMeshID("tree");
+componeng::core::HandleID texID    = assets.getTextureID("grass");
+componeng::core::HandleID shaderID = assets.getShaderID("forest");
+componeng::core::HandleID matID    = assets.getMaterialID("grass_mat");
 ```
 
 ### Materials
@@ -494,7 +507,7 @@ every stage) so the members are used by bare name:
 // layout(std140, BIND(0, 0)) uniform FrameData {
 //     mat4 viewProj;
 //     vec3 cameraPos;      float time;
-//     vec3 lightDir;       float fogDensity;   // lightDir points towards the light
+//     vec3 lightDir;       float fogDensity;   // DirectionalLightComponent
 //     vec3 lightColor;     float fogStart;
 //     vec3 ambientColor;   float ambientStrength;
 //     vec4 fogColor;
@@ -510,10 +523,10 @@ leave the include out.
 
 Each material has a `MaterialType` that decides which pass draws it:
 
-- `Opaque` (the default): drawn first, after a depth pre-pass, so each pixel runs
-  the fragment shader once. The renderer sets blending and depth for these
-  itself; the material's `RenderState` only contributes its culling mode. The
-  fragment shader must not `discard`, because the pre-pass cannot see it.
+- `Opaque` (the default): drawn first. When the depth pre-pass is enabled, each
+  pixel runs the fragment shader once. The renderer sets blending and depth for
+  these itself; the material's `RenderState` only contributes its culling mode.
+  The fragment shader must not `discard`, because the pre-pass cannot see it.
 - `Cutout`: opaque, but the fragment shader may `discard` (alpha-tested leaves,
   fences, billboards). Drawn with the opaque batches in the same state. In the
   pre-pass it runs its own fragment shader, so the holes are cut into depth too
@@ -527,11 +540,11 @@ auto &glass = assetManager.getMaterial(assetManager.getMaterialID("glass"));
 glass.setType(renderer::MaterialType::Transparent);
 ```
 
-The depth pre-pass runs each opaque shader's vertex stage again with an empty
-fragment shader, so a vertex shader used by an opaque material must declare
-`invariant gl_Position;` (the bundled shaders do) to get bit-identical depth in
-both passes; without it you may see speckled gaps. Turn the pre-pass off with
-`world.getResource<resources::RenderSettings>().depthPrepass = false`.
+The depth pre-pass is off by default. When enabled, it runs each opaque shader's
+vertex stage again with an empty fragment shader, so a vertex shader used by an
+opaque material must declare `invariant gl_Position;` (the bundled shaders do)
+to get bit-identical depth in both passes; without it you may see speckled gaps.
+Turn it on with `world.getResource<resources::RenderSettings>().depthPrepass = true`.
 
 A `Cutout` material's fragment shader is compiled a second time with
 `COMPONENG_DEPTH_PREPASS` defined, for the pre-pass, so there is one copy of the
@@ -550,8 +563,9 @@ can read any of the material's textures. Whether
 the pre-pass pays off depends on the scene: it repeats the vertex stage of every
 opaque and cutout draw, so a vertex-heavy scene can lose more than it saves.
 
-Each material also carries a `RenderState` (culling, depth test/write/function
-and blending) that the renderer applies before drawing it. The default is
+Each material also carries a `RenderState`. For opaque and cutout draws the
+renderer sets depth and blending itself; the material contributes its culling
+mode. Transparent draws use the material state as given. The material default is
 back-face culling, depth test and write, and alpha blending.
 
 ```cpp
@@ -571,7 +585,9 @@ unchanged.
 renderer::api::TextureDesc desc;
 desc.wrap = renderer::api::TextureWrap::Repeat;   // tile instead of clamping
 desc.anisotropy = 8.0f;                           // sharper at grazing angles
-assets.loadTexture(path, /*alpha=*/false, "ground", desc);
+assets.loadTexture(
+    componeng::utils::Utils::getAssetPath("assets/textures/white.png").c_str(),
+    /*alpha=*/false, "ground", desc);
 ```
 
 | Field | Values | Notes |
@@ -623,13 +639,13 @@ settings.antiAliasing = resources::AntiAliasing::None;  // draw straight to the 
 ```
 
 It can be changed while the game runs, from code or from the debug UI's
-"Settings" tab, which also switches the depth pre-pass and LOD dithering.
+"Render Options" tab, which also switches the depth pre-pass and LOD dithering.
 
 `settings.renderScale` (default 1, range 0.25 to 2) draws the scene at that
 fraction of the window's size and scales it to fit: below 1 trades sharpness
 for speed, above 1 supersamples (2 averages 2x2 pixels per window pixel, at
 four times the fragment cost). It uses the same off-screen target and shader as
-FXAA, with or without FXAA on top, and has a slider in the Settings tab.
+FXAA, with or without FXAA on top, and has a slider in the Render Options tab.
 
 #### The sky
 
@@ -637,9 +653,10 @@ Add a `SkyboxComponent` to any entity. The first one found is drawn behind
 everything as a full-screen triangle; it needs no mesh.
 
 ```cpp
+ecs::EntityID sky = world.createEntity();
 world.addComponents(sky, renderer::SkyboxComponent{
-    .color = Vec3(0.25f, 0.5f, 0.9f),    // overhead
-    .horizonFromFog = true});            // horizon follows the fog colour
+    .color = core::Vec3(0.25f, 0.5f, 0.9f),  // overhead
+    .horizonFromFog = true});                // horizon follows the fog colour
 ```
 
 | Field | Default | Meaning |
@@ -669,7 +686,7 @@ A custom sky shader is loaded like any other (`loadShader`, then set
 ```cpp
 ecs::EntityID tree = world.createEntity();
 world.addComponents(tree,
-    componeng::components::TransformComponent{
+    componeng::core::TransformComponent{
         .position = {10.0f, 0.0f, -5.0f},
         .scale    = {2.0f, 2.0f, 2.0f}
     },
@@ -695,30 +712,31 @@ the handles directly if you load assets yourself.
 ## 8. Physics
 
 The `PhysicsSystem` runs in the Simulation group at a fixed 60 Hz timestep with an
-accumulator. It does gravity integration, broad-phase (currently O(n²)), narrow-phase
+accumulator. It does gravity integration, sweep-and-prune broad-phase, narrow-phase
 (AABB/AABB, sphere/sphere, AABB/sphere), and impulse-based collision response.
 
 Make an entity physical:
 
 ```cpp
 world.addComponents(entity,
-    componeng::components::TransformComponent{.position = {0, 10, 0}},
+    componeng::core::TransformComponent{.position = {0, 10, 0}},
     componeng::physics::RigidBodyComponent{
-        .type = componeng::physics::RigidBodyComponent::Dynamic,
+        .type = componeng::physics::RigidBodyComponent::Type::Dynamic,
         .mass = 1.0f,
         .restitution = 0.5f
     },
     componeng::physics::ColliderComponent{
         .type = componeng::physics::ColliderType::Box,
-        .transform = componeng::components::TransformComponent{}
+        .transform = componeng::core::TransformComponent{}
     }
 );
 ```
 
-RigidBody types: `Static`, `Dynamic`, `Kinematic`. Collider types: `Box`, `Sphere`.
+RigidBody types: `RigidBodyComponent::Type::{Static, Dynamic, Kinematic}`.
+Collider types: `ColliderType::{Box, Sphere}`.
 
 Collision events are emitted via the event bus (`collision_event.hpp`); systems can
-read them with `world.getEvents<CollisionEvent>()`.
+read them with `world.getEvents<componeng::events::CollisionEvent>()`.
 
 ---
 
@@ -729,13 +747,17 @@ under a name, then play it through an `AudioComponent` or directly.
 
 ```cpp
 auto& audio = world.getResource<componeng::audio::AudioManager>();
-audio.registerSound("assets/audio/boop.wav", "boop");
+audio.registerSound(
+    componeng::utils::Utils::getAssetPath("assets/audio/boop.wav").c_str(),
+    "boop");
 // Long files (music, ambience) can stream from disk instead of living in memory:
-audio.registerSound("assets/audio/wind.mp3", "wind", /*stream=*/true);
+audio.registerSound(
+    componeng::utils::Utils::getAssetPath("assets/audio/wind.mp3").c_str(),
+    "wind", /*stream=*/true);
 
 ecs::EntityID snd = world.createEntity();
 world.addComponents(snd,
-    componeng::components::TransformComponent{.position = {0,0,0}},
+    componeng::core::TransformComponent{.position = {0,0,0}},
     componeng::audio::AudioComponent{
         .audioName = "boop",
         .loop = true,
@@ -800,11 +822,12 @@ controller.
 // main.cpp
 #include "componeng/core/default_plugins.hpp"
 #include "componeng/core/engine.hpp"
-#include "componeng/components/transform_component.hpp"
+#include "componeng/core/transform_component.hpp"
+#include "componeng/camera/camera_component.hpp"
 #include "componeng/renderer/component/mesh_component.hpp"
 #include "componeng/renderer/component/material_component.hpp"
-#include "componeng/renderer/component/color_component.hpp"
 #include "componeng/renderer/asset_manager.hpp"
+#include "componeng/utils/utils.hpp"
 #include "componeng/physics/rigidbody_component.hpp"
 #include "componeng/physics/collider_component.hpp"
 #include "componeng/camera/main_camera.hpp"
@@ -823,12 +846,19 @@ public:
         using namespace componeng::physics;
 
         // Load assets
-        AssetManager::loadShader("assets/shaders/diffuse.vert",
-                                 "assets/shaders/diffuse.frag",
-                                 nullptr, "default");
-        AssetManager::loadTexture("assets/textures/white.png", false, "white");
-        AssetManager::registerMaterial<DiffuseMaterial>("default_diffuse", "default", "white");
-        AssetManager::loadMesh("assets/models/cube.obj", "cube");
+        auto &assets = world.getResource<renderer::AssetManager>();
+        assets.loadShader(
+            utils::Utils::getAssetPath("assets/shaders/diffuse.vert").c_str(),
+            utils::Utils::getAssetPath("assets/shaders/diffuse.frag").c_str(),
+            nullptr, "game_diffuse");
+        assets.loadTexture(
+            utils::Utils::getAssetPath("assets/textures/white.png").c_str(),
+            false, "game_white");
+        assets.registerMaterial<DiffuseMaterial>("game_diffuse_mat",
+                                                 "game_diffuse", "game_white");
+        assets.loadMesh(
+            utils::Utils::getAssetPath("assets/models/cube.obj").c_str(),
+            "game_cube");
 
         // Main camera
         ecs::EntityID cam = world.createEntity();
@@ -836,16 +866,16 @@ public:
             core::TransformComponent{.position = {0, 5, 10}, .rotation = {0,0,0}},
             camera::CameraComponent{.fov = 45.0f, .aspectRatio = 16.0f/9.0f,
                                     .nearPlane = 0.1f, .farPlane = 10000.0f});
-        world.setResource(camera::MainCamera{cam});
+        world.setResource(camera::MainCamera{.entity = cam});
 
         // Ground
         ecs::EntityID ground = world.createEntity();
         world.addComponents(ground,
             core::TransformComponent{.position = {0,-1,0}, .scale = {20,1,20}},
-            MeshComponent{.meshName = "cube", .visible = true},
-            MaterialComponent{.materialName = "default_diffuse"},
+            MeshComponent{.meshName = "game_cube", .visible = true},
+            MaterialComponent{.materialName = "game_diffuse_mat"},
             ColorComponent{.color = {0.4f, 0.6f, 0.4f, 1.0f}},
-            RigidBodyComponent{.type = RigidBodyComponent::Static},
+            RigidBodyComponent{.type = RigidBodyComponent::Type::Static},
             ColliderComponent{.type = ColliderType::Box});
 
         // 50 crates
@@ -855,10 +885,10 @@ public:
             float z = (i / 10) * 2.5f - 12.5f;
             world.addComponents(crate,
                 core::TransformComponent{.position = {x, 2, z}, .scale = {1,1,1}},
-                MeshComponent{.meshName = "cube", .visible = true},
-                MaterialComponent{.materialName = "default_diffuse"},
+                MeshComponent{.meshName = "game_cube", .visible = true},
+                MaterialComponent{.materialName = "game_diffuse_mat"},
                 ColorComponent{.color = {0.8f, 0.5f, 0.3f, 1.0f}},
-                RigidBodyComponent{.type = RigidBodyComponent::Dynamic,
+                RigidBodyComponent{.type = RigidBodyComponent::Type::Dynamic,
                                    .mass = 1.0f, .restitution = 0.4f},
                 ColliderComponent{.type = ColliderType::Box});
         }
@@ -883,10 +913,12 @@ and `MainCamera`, then moves the camera transform with WASD + mouse.
 Scenes can be saved to / loaded from JSON:
 
 ```cpp
-#include "componeng/ecs/scene_serializer.hpp"
+#include "componeng/serialization/scene_serializer.hpp"
+#include "componeng/utils/utils.hpp"
 
-SceneSerializer::save(world, "assets/scenes/my_scene.json");
-SceneSerializer::load(world, "assets/scenes/my_scene.json");
+auto path = componeng::utils::Utils::getAssetPath("assets/scenes/my_scene.json");
+componeng::serialization::SceneSerializer::save(world, path);
+componeng::serialization::SceneSerializer::load(world, path);
 ```
 
 Components are serialized via the `SERIALIZABLE_COMPONENT` macro and a field list
@@ -897,9 +929,9 @@ Components are serialized via the `SERIALIZABLE_COMPONENT` macro and a field lis
 
 ## 13. High-quality forest scene: what's needed
 
-The engine is a solid foundation, but a "super high quality forest" (dense grass,
-good lighting, shadows, large view distance) exceeds what it currently renders.
-Below is a breakdown of what a forest scene needs and where ComponEng stands today.
+The engine already covers instancing, culling, LOD, fog, sky and PBR. A
+"super high quality forest" still needs terrain, billboard/impostor grass,
+shadows and tuned assets. Below is what exists and what is missing.
 
 ### A. Geometry & instancing (what the engine already supports well)
 
@@ -908,57 +940,49 @@ grass blades, mostly identical meshes at different positions/scales.
 
 | Feature | Engine status | Notes |
 |---------|---------------|-------|
-| GPU instancing (`glDrawElementsInstanced`) | ✅ Supported | `RenderSystem` batches by (mesh, texture, shader) and draws instanced |
+| GPU instancing | ✅ Supported | `RenderSystem` batches by (mesh, material) and draws instanced |
 | Dynamic batching | ✅ Supported | `BatchingSystem` groups visible entities per draw key |
 | Frustum culling | ✅ Supported | `CullingSystem` rejects entities outside the view frustum |
 | Per-instance model + color | ✅ Supported | `DiffuseMaterial` writes `instanceModel` + `instanceColor` |
-| LOD (levels of detail) | ❌ Not present | Need multiple meshes per tree and a system that picks by distance |
-| Billboard / impostor grass | ❌ Not present | Grass should fade to camera-facing quads at distance |
+| LOD (levels of detail) | ✅ Supported | `LodComponent` + `LodSystem` pick by distance or screen height |
+| Billboard / impostor grass | ❌ Not built in | Add camera-facing quads and a distance falloff |
 
 **What to add for a forest:**
-- A `GrassComponent` / `LODComponent` storing LOD levels, billboard flag, wind parameters.
-- A system that, per frame, chooses mesh/LOD based on camera distance and populates
-  separate instance buffers per LOD level.
-- Grass: thousands of quads, camera-facing (billboarded) in the vertex shader, with
-  a wind uniform bending them. Use instancing + per-instance position/scale/color.
-- Trees: use real meshes up close, switch to impostors/billboards beyond ~100 m.
+- A `GrassComponent` for wind parameters and per-instance position/scale/color.
+- Camera-facing grass quads with a distance fade, using instancing and the existing
+  LOD hooks where useful.
+- Distant tree impostors/billboards.
 
 ### B. Lighting (needs the most work)
 
-Current lighting: the diffuse shader has one directional light (`lightDir`, `lightColor`)
-plus a hardcoded 0.1 ambient term. That's "flat daytime" lighting — fine for a demo,
-not for a forest.
+Current lighting: `FrameUniforms` feeds one directional light plus ambient and fog
+to every shader from `FrameData`. `pbr.frag` uses them with Cook-Torrance PBR;
+`diffuse.frag` still uses a hardcoded 0.1 ambient term. Point lights, shadows and
+IBL are not consumed by the renderer.
 
 | Feature | Engine status | What's needed |
 |---------|---------------|---------------|
-| Directional light (sun/moon) | ⚠️ Partial | `DirectionalLightComponent` exists but the shader only takes one hardcoded lightDir/color |
+| Directional light (sun/moon) | ✅ Supported | `DirectionalLightComponent` feeds one `FrameData` light; only one sun at a time |
 | Point lights | ❌ Not used by renderer | `PointLightComponent` exists but nothing consumes it |
 | Shadows (shadow maps) | ❌ Not present | Need depth-pass rendering + shadow-map samplers in shaders |
-| Ambient light / environment | ❌ Not present | Add `ambientColor` uniform, or a skybox + IBL |
-| Fog | ❌ Not present | Add fog uniform + distance-based fade in fragment shader |
-| Normal maps / PBR | ❌ Not present | `DiffuseMaterial` is Lambert-only |
+| Ambient light / environment | ⚠️ Partial | `FrameData` has `ambientColor`/`ambientStrength`; PBR uses them, diffuse hardcodes 0.1; no IBL |
+| Fog | ✅ Supported | `resources::Fog` feeds `FrameData`; `pbr.frag` fades by start/end |
+| Normal maps / PBR | ✅ Supported | `PbrMaterial` + `pbr.frag` provide Cook-Torrance PBR with normal/metallic/roughness/AO maps |
 
-**Recommended lighting upgrade for a forest:**
-1. Extend `DiffuseMaterial` (or add a `PbrMaterial`) to accept uniforms:
-   - `lightDir`, `lightColor` (directional sun)
-   - `ambientColor` (sky light)
-   - `fogColor`, `fogDensity` / `fogStart`, `fogEnd`
-   - optional `lightViewProj` + shadow sampler
-2. Add a `LightSystem` that aggregates `DirectionalLightComponent` / `PointLightComponent`
-   into a `Lighting` resource consumed by the shader.
-3. Render a shadow-map pass: render the scene from the light's perspective into a depth
-   texture, then sample it in the diffuse shader for PCF-filtered shadows.
-4. Add a skybox (skybox shaders already exist in `assets/shaders/skybox.*`) as the
-   background and ambient source.
-5. Add fog so distant trees fade into the skybox (critical for large forests and
-   performance via early culling).
+**Remaining work for a forest:**
+1. Add shadow maps: render depth from the light, sample with PCF in `pbr.frag`.
+2. Aggregate multiple lights if needed; `FrameData` carries one directional light
+   and point lights are unused.
+3. Add IBL/environment lighting through `ambientColor` or a dedicated resource.
+4. Use the built-in procedural sky (`assets/shaders/skybox_procedural.*`) as the
+   visible background; it does not yet light the scene.
+5. Tune `resources::Fog` so distant trees fade into the sky.
 
 ### C. Materials & texturing
 
-- `MaterialComponent` supports one texture + one shader per material. A forest needs:
-  - Albedo (tree bark, grass, ground)
-  - Normal maps (bark detail, grass clumps)
-  - Possibly roughness/metallic if you go PBR
+- `MaterialComponent` selects a registered material. `DiffuseMaterial` supports one
+  albedo texture; `PbrMaterial` adds normal, metallic, roughness and AO maps via
+  `AssetManager::registerPbrMaterial`.
 - Texture arrays or atlases would let you batch many different tree/grass types in
   one draw call instead of switching textures.
 
@@ -985,7 +1009,7 @@ The engine has no terrain system. For a forest you need:
 | Occlusion culling | Trees behind other trees/terrain |
 | Instancing per (mesh, material) | Minimize draw calls |
 | Thread pool for instance-data builds | `eachParallel` exists; use it for grass |
-| Far-plane / fog | Limits visible geometry |
+| Far plane / fog | Cuts distant geometry; fog hides the cutoff |
 
 ---
 
@@ -997,7 +1021,7 @@ componeng::core::Vec3, Vec4, Mat4, Vec2
 componeng::core::radians(deg), normalize(), cross(), dot(), lookAt(), perspective()
 
 // Components
-componeng::components::TransformComponent
+componeng::core::TransformComponent
 componeng::renderer::MeshComponent, MaterialComponent, ColorComponent
 componeng::renderer::DirectionalLightComponent, PointLightComponent
 componeng::camera::CameraComponent
@@ -1005,12 +1029,13 @@ componeng::physics::RigidBodyComponent, ColliderComponent
 componeng::audio::AudioComponent
 
 // Resources
-componeng::resources::InputState, ActionState, MainCamera
-componeng::renderer::AssetManager (static)
+componeng::input::InputState, ActionState
+componeng::camera::MainCamera
+componeng::renderer::AssetManager (World resource)
 componeng::audio::AudioManager
 
 // Systems
-componeng::ecs::ISystem, SystemState, SystemGroup::{PreUpdate,Editor,Simulation,Presentation,FrameEnd}
+componeng::ecs::ISystem, SystemState, SystemGroup::{PreUpdate,Simulation,Presentation,FrameEnd}
 ```
 
 ### Where to find things
@@ -1018,23 +1043,34 @@ componeng::ecs::ISystem, SystemState, SystemGroup::{PreUpdate,Editor,Simulation,
 ```
 include/componeng/
 ├── core/              engine.hpp, plugin.hpp, default_plugins.hpp, transform_component.hpp, types.hpp
-├── ecs/               world.hpp, system.hpp, query.hpp, scene_serializer.hpp
+├── ecs/               world.hpp, system.hpp, system_manager.hpp, query.hpp, thread_pool.hpp
+├── input/             input_state.hpp, action_state.hpp, input_plugin.hpp, input_system.hpp
+├── events/            event_bus.hpp, collision_event.hpp, entity_event.hpp
+├── serialization/     scene_serializer.hpp, component_serializer.hpp
+├── editor/            editor_plugin.hpp, editor_camera_system.hpp
 ├── window/            window.hpp, window_plugin.hpp
 ├── ui/                debug_ui.hpp, frame_timings.hpp
-├── components/        (builtin components)
-├── renderer/          asset_manager.hpp, render_system.hpp,
-│   ├── component/     material_component.hpp, mesh_component.hpp, light_component.hpp
-│   ├── asset/         diffuse.hpp, shader.hpp, mesh.hpp, texture.hpp, material.hpp
-│   ├── batching/      batching_system.hpp, batch_map.hpp
-│   ├── culling/       culling_system.hpp, frustum.hpp
-│   └── backend/       opengl (gl_shader, gl_texture, gl_mesh, gl_render_device)
-├── physics/           physics_system.hpp, collision_detection.hpp
-├── audio/             audio_system.hpp, audio_manager.hpp
-├── camera/            camera_system.hpp, main_camera.hpp, camera_component.hpp
-└── resources/         input_state.hpp, action_state.hpp, main_camera.hpp
+├── utils/             utils.hpp, logger.hpp
+├── net/               optional networking (COMPONENG_NETWORKING=ON)
+├── renderer/          asset_manager.hpp, frame_data.hpp, render_system.hpp, render_plugin.hpp
+│   ├── component/     mesh_component.hpp, material_component.hpp, light_component.hpp,
+│   │                  skybox_component.hpp, procedural_instances_component.hpp
+│   ├── asset/         diffuse.hpp, pbr.hpp, shader.hpp, mesh.hpp, texture.hpp,
+│   │                  material.hpp, parameter_block.hpp
+│   ├── batching/      batching_system.hpp, draw_key.hpp, instance_data.hpp
+│   ├── culling/       culling_system.hpp, bounds.hpp, frustum.hpp
+│   ├── lod/           lod_component.hpp, lod_system.hpp
+│   ├── pass/          depth_prepass.hpp, opaque_pass.hpp, sky_pass.hpp,
+│   │                  transparent_pass.hpp, post_process_pass.hpp
+│   ├── shader/        compiler.hpp, reflection.hpp, include_expander.hpp
+│   └── backend/       api/, opengl/, vulkan/
+├── physics/           physics_system.hpp, physics_plugin.hpp, rigidbody_component.hpp,
+│                      collider_component.hpp
+├── audio/             audio_system.hpp, audio_manager.hpp, audio_component.hpp
+├── camera/            camera_system.hpp, camera_plugin.hpp, camera_component.hpp,
+│                      main_camera.hpp
+└── resources/         fog.hpp, render_settings.hpp, render_stats.hpp
 ```
 
-Happy building! If you're planning the forest scene specifically, start by adding
-fog + a second directional-light uniform to the diffuse shader, then build an
-instanced grass system with billboard falloff — those two changes give 80% of the
-"forest feel" with the least engine work.
+Happy building! For a forest, start by tuning `resources::Fog`, using `PbrMaterial`
+and the built-in sky, then add instanced grass/billboards and shadows.
