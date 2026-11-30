@@ -3,6 +3,7 @@
 #include "componeng/editor/editor_camera_system.hpp"
 #include "componeng/editor/editor_selection.hpp"
 #include "componeng/editor/entity_panel_system.hpp"
+#include "componeng/editor/inspector_system.hpp"
 
 #include "componeng/camera/camera_plugin.hpp"
 #include "componeng/camera/main_camera.hpp"
@@ -73,6 +74,8 @@ void EditorPlugin::build(componeng::core::Engine &engine) {
   engine.world().registerSystem<EditorCameraSystem>(
       componeng::ecs::SystemGroup::Simulation);
   engine.world().registerSystem<EntityPanelSystem>(
+      componeng::ecs::SystemGroup::Simulation);
+  engine.world().registerSystem<InspectorSystem>(
       componeng::ecs::SystemGroup::Simulation);
 }
 

@@ -144,6 +144,7 @@ add_library(ComponEd STATIC
     src/componeng/editor/editor_plugin.cpp
     src/componeng/editor/editor_camera_system.cpp
     src/componeng/editor/entity_panel_system.cpp
+    src/componeng/editor/inspector_system.cpp
 )
 
 target_include_directories(ComponEd

@@ -4,6 +4,8 @@
 #include "componeng/utils/logger.hpp"
 #include "imgui/imgui.h"
 
+#include <cstddef>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -187,6 +189,47 @@ void addVec3(const std::string &label, const core::Vec3 &v) {
   if (!s_frameActive)
     return;
   ImGui::Text("%s: (%.2f, %.2f, %.2f)", label.c_str(), v.x, v.y, v.z);
+}
+
+bool addDragFloat(const std::string &label, float *v) {
+  if (!s_frameActive)
+    return false;
+  return ImGui::DragFloat(label.c_str(), v);
+}
+
+bool addDragInt(const std::string &label, int *v) {
+  if (!s_frameActive)
+    return false;
+  return ImGui::DragInt(label.c_str(), v);
+}
+
+bool addDragFloats(const std::string &label, float *v, int count) {
+  if (!s_frameActive)
+    return false;
+  switch (count) {
+    case 2:
+      return ImGui::DragFloat2(label.c_str(), v);
+    case 3:
+      return ImGui::DragFloat3(label.c_str(), v);
+    case 4:
+      return ImGui::DragFloat4(label.c_str(), v);
+    default:
+      return false;
+  }
+}
+
+bool addTextField(const std::string &label, std::string *value) {
+  if (!s_frameActive)
+    return false;
+  // ImGui needs a fixed buffer. Keep it generous for names/paths; longer
+  // values can still be shown, they just cannot be edited in place.
+  constexpr std::size_t kBufferSize = 512;
+  std::vector<char> buffer(kBufferSize);
+  std::snprintf(buffer.data(), buffer.size(), "%s", value->c_str());
+  if (!ImGui::InputText(label.c_str(), buffer.data(), buffer.size()))
+    return false;
+  *value = buffer.data();
+  return true;
 }
 
 void addSlider(const std::string &label, float *v, float min, float max) {

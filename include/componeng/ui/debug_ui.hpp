@@ -28,6 +28,10 @@ bool addListBox(const std::string &label, const std::vector<std::string> &items,
                 int *currentItem, int heightInItems = 8);
 void addValue(const std::string &label, float v);
 void addVec3(const std::string &label, const core::Vec3 &v);
+bool addDragFloat(const std::string &label, float *v);
+bool addDragInt(const std::string &label, int *v);
+bool addDragFloats(const std::string &label, float *v, int count);
+bool addTextField(const std::string &label, std::string *value);
 bool addSection(const std::string &label);
 bool beginTab(const std::string &label);
 void endTab();
@@ -79,6 +83,28 @@ template <bool Active> struct PanelApi {
   static void addVec3(const std::string &label, const core::Vec3 &v) {
     if constexpr (Active)
       detail::addVec3(label, v);
+  }
+  /** Editable scalar/vector/text widgets. Each returns true on the frame the
+   *  value changed, so callers can write it back to the ECS. */
+  static bool addDragFloat(const std::string &label, float *v) {
+    if constexpr (Active)
+      return detail::addDragFloat(label, v);
+    return false;
+  }
+  static bool addDragInt(const std::string &label, int *v) {
+    if constexpr (Active)
+      return detail::addDragInt(label, v);
+    return false;
+  }
+  static bool addDragFloats(const std::string &label, float *v, int count) {
+    if constexpr (Active)
+      return detail::addDragFloats(label, v, count);
+    return false;
+  }
+  static bool addTextField(const std::string &label, std::string *value) {
+    if constexpr (Active)
+      return detail::addTextField(label, value);
+    return false;
   }
   static void addSlider(const std::string &label, float *v, float min,
                         float max) {
