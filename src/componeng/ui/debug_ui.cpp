@@ -16,23 +16,76 @@ namespace componeng::ui {
 // reaching ImGui without a frame in progress.
 static bool s_frameActive = false;
 
-// Tabs share one tab bar. With the debug panels on it sits in "Debug Info",
-// below whatever was added before the first tab. With them off there is no such
-// window, so the first tab opens a "Profiling" one to hold the bar.
-static bool s_tabBarTried = false; // BeginTabBar was asked this frame
-static bool s_tabBarOpen = false;  // and said yes: EndTabBar is owed
-static bool s_tabItemOpen = false; // inside a selected tab: EndTabItem is owed
-static bool s_profilingWindow = false; // we began "Profiling": End is owed
+// Only one window is current at a time. Panels close the previous one when
+// they begin; these flags remember which End() calls are owed.
+static bool s_tabBarTried = false;          // BeginTabBar was asked this frame
+static bool s_tabBarOpen = false;           // and said yes: EndTabBar is owed
+static bool s_tabItemOpen = false;          // inside a tab: EndTabItem is owed
+static bool s_defaultWindowOpen = false;    // "Debug Info": End is owed
+static bool s_panelWindowBegun = false;     // a beginWindow(): End is owed
+static bool s_profilingWindowBegun = false; // "Profiling": End is owed
 
-// The panel window sits in the top-left corner and sizes itself to its
-// contents, so no text is ever cut off. It can't be moved or resized by hand.
+// Panels are placed at fixed positions and cannot be moved, resized or
+// collapsed by hand. NoSavedSettings keeps ImGui from restoring old positions.
 static constexpr ImGuiWindowFlags kPanelFlags =
-    ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove |
-    ImGuiWindowFlags_NoSavedSettings;
+    ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
+    ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings;
 
-static void beginPanelWindow(const char *title) {
-  ImGui::SetNextWindowPos(ImVec2(10.0f, 10.0f), ImGuiCond_Always);
-  ImGui::Begin(title, nullptr, kPanelFlags);
+// The rect comes from EditorLayout, the same source the render viewport uses.
+static bool beginFixedWindow(const char *title, PanelSlot slot) {
+  const ImVec2 display = ImGui::GetIO().DisplaySize;
+  const LayoutRect rect = EditorLayout::panel(slot, static_cast<int>(display.x),
+                                              static_cast<int>(display.y));
+  ImGui::SetNextWindowPos(
+      ImVec2(static_cast<float>(rect.x), static_cast<float>(rect.y)),
+      ImGuiCond_Always);
+  ImGui::SetNextWindowSize(
+      ImVec2(static_cast<float>(rect.width), static_cast<float>(rect.height)),
+      ImGuiCond_Always);
+  return ImGui::Begin(title, nullptr, kPanelFlags);
+}
+
+static bool anyWindowOpen() {
+  return s_defaultWindowOpen || s_panelWindowBegun || s_profilingWindowBegun;
+}
+
+static void closeTabs() {
+  if (s_tabItemOpen) {
+    ImGui::EndTabItem();
+    s_tabItemOpen = false;
+  }
+  if (s_tabBarOpen) {
+    ImGui::EndTabBar();
+    s_tabBarOpen = false;
+    s_tabBarTried = false;
+  }
+}
+
+static void closeWindows() {
+  closeTabs();
+  if (s_profilingWindowBegun) {
+    ImGui::End();
+    s_profilingWindowBegun = false;
+  }
+  if (s_panelWindowBegun) {
+    ImGui::End();
+    s_panelWindowBegun = false;
+  }
+  if (s_defaultWindowOpen) {
+    ImGui::End();
+    s_defaultWindowOpen = false;
+  }
+}
+
+// Loose add* calls (e.g. the camera position in CameraSystem) and the FPS lines
+// need a home. Open "Debug Info" lazily when none of the owned windows is
+// current. Not gated on kDebugPanelsEnabled: showFps() still draws there in
+// builds where the debug panels are compiled out.
+static void ensureDebugWindow() {
+  if (!anyWindowOpen()) {
+    beginFixedWindow("Debug Info", PanelSlot::LeftDebug);
+    s_defaultWindowOpen = true; // Begin() opened it even if it reported false
+  }
 }
 
 void DebugUI::init(ecs::World &world, void *windowHandle) {
@@ -75,26 +128,17 @@ bool DebugUI::wantsTextInput() {
 void DebugUI::beginFrame(ecs::World &world) {
   world.getRenderDevice().imguiNewFrame();
   ImGui::NewFrame();
-  // The default window only exists for the debug panels; without them nothing
-  // is added outside a pane of its own.
-  if constexpr (kEnabled) {
-    beginPanelWindow("Debug Info");
-  }
-  s_tabBarTried = s_tabBarOpen = s_tabItemOpen = s_profilingWindow = false;
+  // Windows are opened on demand: one per panel, a dedicated one for the
+  // profiling tabs, and "Debug Info" for loose add* calls.
+  s_tabBarTried = s_tabBarOpen = s_tabItemOpen = false;
+  s_defaultWindowOpen = s_panelWindowBegun = s_profilingWindowBegun = false;
   s_frameActive = true;
 }
 
 void DebugUI::endFrame(ecs::World &world) {
   s_frameActive = false;
-  if (s_tabItemOpen)
-    ImGui::EndTabItem();
-  if (s_tabBarOpen)
-    ImGui::EndTabBar();
-  if (s_profilingWindow)
-    ImGui::End();
-  s_tabBarTried = s_tabBarOpen = s_tabItemOpen = s_profilingWindow = false;
-  if constexpr (kEnabled)
-    ImGui::End();
+  closeWindows();
+  s_tabBarTried = s_tabBarOpen = s_tabItemOpen = false;
   ImGui::Render();
   world.getRenderDevice().imguiRender();
 }
@@ -102,18 +146,13 @@ void DebugUI::endFrame(ecs::World &world) {
 void DebugUI::showFps(float fps, float avgFps) {
   if (!s_frameActive)
     return;
-  ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x - 10.0f, 10.0f),
-                          ImGuiCond_Always, ImVec2(1.0f, 0.0f));
-  ImGui::SetNextWindowBgAlpha(0.6f);
-  ImGui::Begin("FPS", nullptr,
-               ImGuiWindowFlags_AlwaysAutoResize |
-                   ImGuiWindowFlags_NoDecoration |
-                   ImGuiWindowFlags_NoSavedSettings |
-                   ImGuiWindowFlags_NoFocusOnAppearing |
-                   ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs);
+  // The FPS lines belong in "Debug Info". If a panel is still current, close
+  // it first so the text does not land inside that panel instead.
+  if (s_panelWindowBegun || s_profilingWindowBegun)
+    closeWindows();
+  ensureDebugWindow();
   ImGui::Text("FPS: %.1f", fps);
   ImGui::Text("Avg FPS: %.1f", avgFps);
-  ImGui::End();
 }
 
 namespace detail {
@@ -121,18 +160,21 @@ namespace detail {
 void addText(const std::string &label, const std::string &value) {
   if (!s_frameActive)
     return;
+  ensureDebugWindow();
   ImGui::Text("%s: %s", label.c_str(), value.c_str());
 }
 
 bool addButton(const std::string &label) {
   if (!s_frameActive)
     return false;
+  ensureDebugWindow();
   return ImGui::Button(label.c_str());
 }
 
 bool addSelectable(const std::string &label, bool selected) {
   if (!s_frameActive)
     return false;
+  ensureDebugWindow();
   return ImGui::Selectable(label.c_str(), selected);
 }
 
@@ -140,6 +182,7 @@ bool addListBox(const std::string &label, const std::vector<std::string> &items,
                 int *currentItem, int heightInItems) {
   if (!s_frameActive || items.empty())
     return false;
+  ensureDebugWindow();
   std::vector<const char *> entries;
   entries.reserve(items.size());
   for (const std::string &item : items) {
@@ -152,12 +195,14 @@ bool addListBox(const std::string &label, const std::vector<std::string> &items,
 void addValue(const std::string &label, float v) {
   if (!s_frameActive)
     return;
+  ensureDebugWindow();
   ImGui::Text("%s: %.2f", label.c_str(), v);
 }
 
 bool addSection(const std::string &label) {
   if (!s_frameActive)
     return false;
+  ensureDebugWindow();
   return ImGui::CollapsingHeader(label.c_str(), ImGuiTreeNodeFlags_DefaultOpen);
 }
 
@@ -165,12 +210,13 @@ bool beginTab(const std::string &label) {
   if (!s_frameActive)
     return false;
   if (!s_tabBarTried) {
+    // Profiling owns a dedicated window with its own tab bar, regardless of
+    // whether the debug panels are enabled.
+    closeWindows();
     s_tabBarTried = true;
-    if constexpr (!kDebugPanelsEnabled) {
-      beginPanelWindow("Profiling");
-      s_profilingWindow = true;
-    }
-    s_tabBarOpen = ImGui::BeginTabBar("##debug_tabs");
+    beginFixedWindow("Profiling", PanelSlot::BottomCenter);
+    s_profilingWindowBegun = true;
+    s_tabBarOpen = ImGui::BeginTabBar("##profiling_tabs");
   }
   if (!s_tabBarOpen)
     return false;
@@ -185,27 +231,48 @@ void endTab() {
   s_tabItemOpen = false;
 }
 
+bool beginWindow(const std::string &title, PanelSlot slot) {
+  if (!s_frameActive)
+    return false;
+  // ImGui has one current window at a time; close any tab bar or window the
+  // previous panel left open before beginning another.
+  closeWindows();
+  s_panelWindowBegun = true;
+  return beginFixedWindow(title.c_str(), slot);
+}
+
+void endWindow() {
+  if (!s_panelWindowBegun)
+    return;
+  ImGui::End();
+  s_panelWindowBegun = false;
+}
+
 void addVec3(const std::string &label, const core::Vec3 &v) {
   if (!s_frameActive)
     return;
+  ensureDebugWindow();
   ImGui::Text("%s: (%.2f, %.2f, %.2f)", label.c_str(), v.x, v.y, v.z);
 }
 
 bool addDragFloat(const std::string &label, float *v) {
   if (!s_frameActive)
     return false;
+  ensureDebugWindow();
   return ImGui::DragFloat(label.c_str(), v);
 }
 
 bool addDragInt(const std::string &label, int *v) {
   if (!s_frameActive)
     return false;
+  ensureDebugWindow();
   return ImGui::DragInt(label.c_str(), v);
 }
 
 bool addDragFloats(const std::string &label, float *v, int count) {
   if (!s_frameActive)
     return false;
+  ensureDebugWindow();
   switch (count) {
     case 2:
       return ImGui::DragFloat2(label.c_str(), v);
@@ -221,6 +288,7 @@ bool addDragFloats(const std::string &label, float *v, int count) {
 bool addTextField(const std::string &label, std::string *value) {
   if (!s_frameActive)
     return false;
+  ensureDebugWindow();
   // ImGui needs a fixed buffer. Keep it generous for names/paths; longer
   // values can still be shown, they just cannot be edited in place.
   constexpr std::size_t kBufferSize = 512;
@@ -235,12 +303,14 @@ bool addTextField(const std::string &label, std::string *value) {
 void addSlider(const std::string &label, float *v, float min, float max) {
   if (!s_frameActive)
     return;
+  ensureDebugWindow();
   ImGui::SliderFloat(label.c_str(), v, min, max);
 }
 
 bool addCheckbox(const std::string &label, bool *v) {
   if (!s_frameActive)
     return false;
+  ensureDebugWindow();
   return ImGui::Checkbox(label.c_str(), v);
 }
 

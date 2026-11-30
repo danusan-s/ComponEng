@@ -30,8 +30,9 @@ void EntityPanelSystem::onUpdate(const componeng::ecs::SystemState &state) {
     }
   }
 
-  if (!componeng::ui::DebugUI::beginTab("Entities")) {
-    componeng::ui::DebugUI::endTab();
+  if (!componeng::ui::DebugUI::beginWindow("Entities",
+                                           componeng::ui::PanelSlot::LeftTop)) {
+    componeng::ui::DebugUI::endWindow();
     return;
   }
 
@@ -64,7 +65,7 @@ void EntityPanelSystem::onUpdate(const componeng::ecs::SystemState &state) {
             : componeng::ecs::INVALID_ENTITY;
   }
 
-  componeng::ui::DebugUI::endTab();
+  componeng::ui::DebugUI::endWindow();
 }
 
 } // namespace componeng::editor

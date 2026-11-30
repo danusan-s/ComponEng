@@ -17,6 +17,7 @@ namespace componeng::editor {
 namespace {
 
 using DebugUI = componeng::ui::DebugUI;
+using PanelSlot = componeng::ui::PanelSlot;
 using FieldKind = componeng::serialization::FieldKind;
 
 std::string displayValue(const nlohmann::json &value) {
@@ -139,14 +140,14 @@ void InspectorSystem::onUpdate(const componeng::ecs::SystemState &state) {
   const componeng::editor::EditorSelection &selection =
       world.getResource<componeng::editor::EditorSelection>();
 
-  if (!DebugUI::beginTab("Inspector")) {
-    DebugUI::endTab();
+  if (!DebugUI::beginWindow("Inspector", PanelSlot::RightTop)) {
+    DebugUI::endWindow();
     return;
   }
 
   if (selection.entity == componeng::ecs::INVALID_ENTITY) {
     DebugUI::addText("Selection", "None");
-    DebugUI::endTab();
+    DebugUI::endWindow();
     return;
   }
 
@@ -156,7 +157,7 @@ void InspectorSystem::onUpdate(const componeng::ecs::SystemState &state) {
           world, selection.entity);
   if (components.empty()) {
     DebugUI::addText("Components", "None");
-    DebugUI::endTab();
+    DebugUI::endWindow();
     return;
   }
 
@@ -178,7 +179,7 @@ void InspectorSystem::onUpdate(const componeng::ecs::SystemState &state) {
           });
     }
   }
-  DebugUI::endTab();
+  DebugUI::endWindow();
 }
 
 } // namespace componeng::editor
