@@ -58,7 +58,9 @@ rhi::IBindGroup *MaterialBindings::groupFor(rhi::IDevice &device,
   material.params().flush();
 
   Entry &entry = m_groups[&material];
-  if (entry.group && entry.version == material.bindingsVersion()) {
+  const uint64_t generation = shader.generation();
+  if (entry.group && entry.version == material.bindingsVersion() &&
+      entry.shader == &shader && entry.shaderGeneration == generation) {
     return entry.group.get();
   }
   ensureFallbacks(device);
@@ -158,6 +160,8 @@ rhi::IBindGroup *MaterialBindings::groupFor(rhi::IDevice &device,
 
   entry.group = device.createBindGroup(desc);
   entry.version = material.bindingsVersion();
+  entry.shader = &shader;
+  entry.shaderGeneration = generation;
   ++m_built;
   return entry.group.get();
 }

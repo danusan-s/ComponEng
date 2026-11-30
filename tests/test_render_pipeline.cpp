@@ -673,6 +673,20 @@ TEST(ShaderVariants, RecompilingDropsTheCachedVariants) {
       << "two new stages, then the variant rebuilt from the new source";
 }
 
+TEST(ShaderVariants, CompileChangesGeneration) {
+  auto s = makeScene();
+  Shader shader(s->world->getRenderDevice());
+  const std::string vs = testVertexSource({});
+  const std::vector<std::string> roots = {
+      utils::Utils::getAssetPath("assets/shaders")};
+  const uint64_t created = shader.generation();
+  ASSERT_TRUE(shader.compile(vs, testFragmentSource(false), "t", roots));
+  const uint64_t first = shader.generation();
+  EXPECT_GT(first, created);
+  ASSERT_TRUE(shader.compile(vs, testFragmentSource(false), "t", roots));
+  EXPECT_GT(shader.generation(), first);
+}
+
 // --- Sky ---------------------------------------------------------------------
 
 TEST(RenderPipeline,
@@ -772,6 +786,27 @@ TEST(RenderPipeline, SkyUsesTheShaderNamedByTheComponent) {
 
   ASSERT_EQ(s->rec().fullscreenDraws.size(), 1u);
   EXPECT_EQ(s->rec().fullscreenDraws[0].shaderId, 4);
+}
+
+TEST(RenderPipeline, SkyRebuildsCachedStateWhenItsShaderChanges) {
+  auto s = makeScene();
+  s->loadSky();       // 3
+  s->loadSky("dusk"); // 4
+  SkyboxComponent sky;
+  sky.shaderName = Name("dusk");
+  const EntityID entity = s->world->createEntity();
+  s->world->addComponents(entity, sky);
+  s->frame();
+
+  const int groupsAfterFirst = s->rec().groupsCreated;
+  s->world->getComponent<SkyboxComponent>(entity).shaderName = Name("skybox");
+  s->frame();
+
+  EXPECT_GT(s->rec().groupsCreated, groupsAfterFirst)
+      << "the full-screen bind group belongs to one shader's layout";
+  ASSERT_EQ(s->rec().fullscreenDraws.size(), 2u);
+  EXPECT_EQ(s->rec().fullscreenDraws[1].shaderId, 3);
+  EXPECT_TRUE(s->rec().errors.empty());
 }
 
 TEST(RenderPipeline, SkyGetsItsOwnParametersInItsMaterialBlock) {

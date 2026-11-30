@@ -2,6 +2,8 @@
 #include "componeng/ecs/query.hpp"
 #include <gtest/gtest.h>
 
+#include <stdexcept>
+
 struct Pos {
   static constexpr const char *component_name = "Pos";
   float x, y, z;
@@ -98,6 +100,22 @@ TEST(QueryTest, ExcludeFiltersCorrectly) {
   EXPECT_FALSE(q.matches(archs[2]));
   // Archetype 1 has Pos + Vel but no Mass
   EXPECT_TRUE(q.matches(archs[1]));
+}
+
+TEST(QueryTest, ExcludeAfterFirstIterationInvalidatesMatches) {
+  componeng::ecs::ComponentRegistry reg = makeRegistry();
+  auto archs = makeArchetypes(reg);
+
+  auto q = componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg).write<Pos>();
+  int first = 0;
+  q.each([&](Pos &) { ++first; });
+  EXPECT_EQ(first, 5);
+
+  q.exclude<Vel>();
+  int second = 0;
+  q.each([&](Pos &) { ++second; });
+  EXPECT_EQ(second, 2)
+      << "exclude() must rematch after the query has already been run";
 }
 
 TEST(QueryTest, EachIteratesMatchingArchetypes) {
@@ -314,6 +332,24 @@ TEST(QueryAccessTest, EachParallelWritesAndBumpsOnce) {
     sum += p.x;
   });
   EXPECT_FLOAT_EQ(sum, 3.0f * kRows);
+}
+
+TEST(QueryAccessTest, EachParallelRethrowsTaskExceptions) {
+  componeng::ecs::ComponentRegistry reg;
+  reg.registerComponent<Pos>();
+  std::array<componeng::ecs::Archetype, componeng::ecs::MAX_ARCHETYPES> archs;
+  componeng::ecs::Signature sig;
+  sig.set(reg.getComponentID<Pos>());
+  archs[0].init(sig, reg);
+  for (int i = 0; i < 1000; ++i)
+    archs[0].addEntity(static_cast<componeng::ecs::EntityID>(i));
+
+  componeng::ecs::ThreadPool pool(4);
+  EXPECT_THROW(componeng::ecs::Query<>(archs, 1, reg)
+                   .write<Pos>()
+                   .eachParallel(pool,
+                                 [](Pos &) { throw std::runtime_error("boom"); }),
+               std::runtime_error);
 }
 
 TEST(QueryAccessTest, ExcludeAccumulates) {

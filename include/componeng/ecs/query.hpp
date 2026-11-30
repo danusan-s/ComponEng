@@ -353,6 +353,7 @@ public:
   /** Skips archetypes holding any of Excl. Not part of the callback. */
   template <typename... Excl> Query &exclude() {
     desc.excluded |= m_registry.makeSignature<Excl...>();
+    m_dirty = true;
     return *this;
   }
 
@@ -463,8 +464,7 @@ public:
       }
     }
 
-    for (auto &f : futures)
-      f.wait();
+    ThreadPool::waitAll(futures);
   }
 
   template <typename Fn> void eachParallel(ThreadPool &pool, Fn fn) {

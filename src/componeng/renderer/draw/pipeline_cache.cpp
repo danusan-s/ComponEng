@@ -23,6 +23,7 @@ rhi::Format attributeFormat(uint32_t components) {
 
 std::string keyOf(const PipelineRequest &r) {
   std::string key;
+  add(key, r.shaderGeneration);
   add(key, r.vertex);
   add(key, r.fragment);
   add(key, r.frameLayout);

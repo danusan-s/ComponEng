@@ -9,8 +9,8 @@
 void OrbitingSound::onUpdate(const componeng::ecs::SystemState &state) {
   auto mainCamEntity =
       state.world->getResource<componeng::camera::MainCamera>().entity;
-  auto &camTransform =
-      state.world->getComponent<componeng::core::TransformComponent>(
+  const auto &camTransform =
+      state.world->readComponent<componeng::core::TransformComponent>(
           mainCamEntity);
   auto &audioEngine =
       state.world->getResource<componeng::audio::AudioManager>();

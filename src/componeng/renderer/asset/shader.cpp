@@ -28,10 +28,16 @@ uint64_t nextTimerId() {
   return next++;
 }
 
+uint64_t nextGeneration() {
+  static std::atomic<uint64_t> next{1};
+  return next++;
+}
+
 } // namespace
 
 Shader::Shader(rhi::IDevice &device)
-    : m_device(&device), m_timerId(nextTimerId()) {
+    : m_device(&device), m_timerId(nextTimerId()),
+      m_generation(nextGeneration()) {
 }
 
 rhi::IShaderModule *
@@ -49,6 +55,7 @@ Shader::module(rhi::ShaderStage stage, const shader::CompiledStage &compiled,
 bool Shader::compile(const std::string &vertexSource,
                      const std::string &fragmentSource, const std::string &name,
                      const std::vector<std::string> &includeRoots) {
+  ++m_generation;
   m_valid = false;
   m_name = name;
   m_fragmentSource = fragmentSource;

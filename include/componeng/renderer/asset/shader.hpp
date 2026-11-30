@@ -6,6 +6,7 @@
 #include "componeng/renderer/frame_data.hpp"
 #include "componeng/renderer/shader/compiler.hpp"
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -38,6 +39,13 @@ public:
 
   bool valid() const {
     return m_valid;
+  }
+
+  /** Changes on every compile (successful or not) and for every Shader.
+   *  Caches holding state built from a shader use this to spot a stale layout
+   *  even when the object's address or its RHI pointers happen to repeat. */
+  uint64_t generation() const {
+    return m_generation;
   }
 
   enum class Variant {
@@ -98,6 +106,7 @@ private:
 
   rhi::IDevice *m_device;
   uint64_t m_timerId;
+  uint64_t m_generation;
   bool m_valid = false;
 
   std::string m_name;

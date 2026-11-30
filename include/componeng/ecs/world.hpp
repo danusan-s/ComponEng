@@ -14,6 +14,7 @@
 #include "componeng/utils/logger.hpp"
 
 #include <memory>
+#include <type_traits>
 
 namespace componeng::serialization {
 class SceneSerializer;
@@ -168,17 +169,20 @@ public:
   }
 
   template <typename... Ts>
+    requires(detail::AllDistinct<std::decay_t<Ts>...>::value)
   void addComponents(EntityID entity, Ts &&...components) {
     EntityRecord record = m_entityManager.getRecord(entity);
 
     Archetype *oldArchetype = archetypeOf(record);
     Signature oldSig = oldArchetype ? oldArchetype->m_signature : Signature{};
 
-    if ((oldSig & m_componentRegistry.makeSignature<Ts...>()).any()) {
+    if ((oldSig & m_componentRegistry.makeSignature<std::decay_t<Ts>...>())
+            .any()) {
       throw std::runtime_error("Entity already has component");
     }
 
-    Signature newSig = oldSig | m_componentRegistry.makeSignature<Ts...>();
+    Signature newSig =
+        oldSig | m_componentRegistry.makeSignature<std::decay_t<Ts>...>();
 
     ArchetypeID newArchetypeId =
         m_archetypeManager.getOrCreate(newSig, m_componentRegistry);
@@ -188,8 +192,9 @@ public:
     migrateEntityToArchetype(record.row, oldSig, newSig, oldArchetype,
                              newArchetype, newRow);
 
-    (new (newArchetype.writeColumn(m_componentRegistry.getComponentID<Ts>())
-              .at(newRow)) Ts(std::forward<Ts>(components)),
+    (new (newArchetype.writeColumn(
+               m_componentRegistry.getComponentID<std::decay_t<Ts>>())
+              .at(newRow)) std::decay_t<Ts>(std::forward<Ts>(components)),
      ...);
 
     record.archetypeId = newArchetypeId;

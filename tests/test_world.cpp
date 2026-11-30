@@ -5,6 +5,7 @@
 #include "gtest/gtest.h"
 
 #include <memory>
+#include <utility>
 #include <vector>
 
 using namespace componeng::core;
@@ -30,7 +31,18 @@ EntityID spawn(World &world, float x) {
   return entity;
 }
 
+template <typename... Ts>
+concept CanAddComponents = requires(World &world, EntityID entity, Ts &&...ts) {
+  world.addComponents(entity, std::forward<Ts>(ts)...);
+};
+
 } // namespace
+
+TEST(WorldTest, AddComponentsRejectsDuplicateTypes) {
+  static_assert(CanAddComponents<TransformComponent, MeshComponent>);
+  static_assert(!CanAddComponents<TransformComponent, TransformComponent>);
+  static_assert(!CanAddComponents<TransformComponent &, TransformComponent>);
+}
 
 // Regression: destroyEntity used to discard Archetype::removeEntity's return
 // value, leaving the swapped-in entity's record pointing at its old row.

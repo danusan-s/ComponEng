@@ -2,6 +2,7 @@
 
 #include "componeng/renderer/backend/api/rhi/device.hpp"
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -19,9 +20,9 @@ class Shader;
  * buffers it declared (IMaterial::setTexture and friends).
  *
  * A group is built the first time a material is drawn and rebuilt when
- * IMaterial::bindingsVersion changes. A sampler or block the material gives
- * nothing for is reported once and gets a white texture or a zeroed buffer,
- * so the draw still happens.
+ * IMaterial::bindingsVersion changes or the shader is replaced/recompiled.
+ * A sampler or block the material gives nothing for is reported once and gets
+ * a white texture or a zeroed buffer, so the draw still happens.
  */
 class MaterialBindings {
 public:
@@ -46,6 +47,8 @@ private:
   struct Entry {
     std::unique_ptr<rhi::IBindGroup> group;
     uint64_t version = 0;
+    const Shader *shader = nullptr;
+    uint64_t shaderGeneration = 0;
   };
 
   void ensureFallbacks(rhi::IDevice &device);

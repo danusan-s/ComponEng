@@ -1,6 +1,7 @@
 #pragma once
 
 #include <condition_variable>
+#include <exception>
 #include <functional>
 #include <future>
 #include <mutex>
@@ -60,6 +61,25 @@ public:
     }
     m_cv.notify_one();
     return future;
+  }
+
+  /**
+   * Waits for every task and rethrows the first exception a task stored.
+   * Getting all futures also keeps later task exceptions from being silently
+   * discarded when an earlier one throws.
+   */
+  static void waitAll(std::vector<std::future<void>> &futures) {
+    std::exception_ptr firstError;
+    for (auto &f : futures) {
+      try {
+        f.get();
+      } catch (...) {
+        if (!firstError)
+          firstError = std::current_exception();
+      }
+    }
+    if (firstError)
+      std::rethrow_exception(firstError);
   }
 
   size_t threadCount() const {

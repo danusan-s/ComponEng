@@ -3,6 +3,7 @@
 #include "componeng/renderer/backend/api/renderer_types.hpp"
 #include "componeng/renderer/backend/api/rhi/device.hpp"
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -11,6 +12,9 @@ namespace componeng::renderer {
 
 /** Everything that makes one graphics pipeline different from another. */
 struct PipelineRequest {
+  // Changes on every Shader compile, so a recreated module at a reused address
+  // cannot hit a pipeline built for the old shader.
+  uint64_t shaderGeneration = 0;
   rhi::IShaderModule *vertex = nullptr;
   rhi::IShaderModule *fragment = nullptr;
   rhi::IBindGroupLayout *frameLayout = nullptr;

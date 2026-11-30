@@ -190,8 +190,7 @@ void PhysicsSystem::onUpdate(const ecs::SystemState &state) {
       }));
     }
 
-    for (auto &f : futures)
-      f.wait();
+    ecs::ThreadPool::waitAll(futures);
 
     for (size_t t = 0; t < threadCollisions.size(); ++t) {
       for (auto &pair : threadCollisions[t]) {

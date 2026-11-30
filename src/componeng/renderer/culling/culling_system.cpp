@@ -24,8 +24,8 @@ void CullingSystem::onUpdate(const ecs::SystemState &state) {
   ecs::EntityID mainCameraID =
       state.world->getResource<camera::MainCamera>().entity;
 
-  core::Mat4 &viewProj =
-      state.world->getComponent<camera::CameraComponent>(mainCameraID)
+  const core::Mat4 &viewProj =
+      state.world->readComponent<camera::CameraComponent>(mainCameraID)
           .viewProjectionMatrix;
 
   Frustum frustum(viewProj);

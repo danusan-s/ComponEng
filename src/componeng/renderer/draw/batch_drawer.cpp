@@ -64,6 +64,7 @@ void BatchDrawer::draw(const RenderBatch &batch, api::PassId pass) {
       batch.procedural ? nullptr : m_ctx.instances.bufferFor(batch);
 
   PipelineRequest request;
+  request.shaderGeneration = colorShader.generation();
   request.vertex = program.vertex;
   request.fragment = program.fragment;
   request.frameLayout = m_ctx.frame.layout();

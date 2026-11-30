@@ -10,7 +10,15 @@ namespace componeng::renderer {
 
 ParameterBlock &FullscreenDraw::params(rhi::IDevice &device,
                                        const Shader &shader) {
-  if (!m_params.valid()) {
+  const uint64_t generation = shader.generation();
+  if (m_shader != &shader || m_shaderGeneration != generation) {
+    m_params = ParameterBlock{};
+    m_group.reset();
+    m_groupBuffer = nullptr;
+    m_groupImage = nullptr;
+    m_groupSampler = nullptr;
+    m_shader = &shader;
+    m_shaderGeneration = generation;
     if (const shader::ReflectedResource *block = shader.materialBlock()) {
       m_params.init(device, *block);
     }
@@ -61,6 +69,7 @@ bool FullscreenDraw::draw(const PassContext &ctx, const Shader &shader,
 
   const Shader::Program program = shader.program(Shader::Variant::Color);
   PipelineRequest request;
+  request.shaderGeneration = shader.generation();
   request.vertex = program.vertex;
   request.fragment = program.fragment;
   request.frameLayout = ctx.frame.layout();

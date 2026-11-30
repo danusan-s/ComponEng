@@ -23,7 +23,7 @@ public:
     out.set(m_modelSlot, ctx.modelMatrix());
 
     const auto *color =
-        ctx.world.tryGetComponent<renderer::ColorComponent>(ctx.entity);
+        ctx.world.tryReadComponent<renderer::ColorComponent>(ctx.entity);
     out.set(m_colorSlot, color ? color->color : core::Vec4(1.0f));
   }
 

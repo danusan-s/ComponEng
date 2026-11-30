@@ -3,6 +3,7 @@
 #include "componeng/renderer/asset/parameter_block.hpp"
 #include "componeng/renderer/backend/api/rhi/device.hpp"
 
+#include <cstdint>
 #include <memory>
 
 namespace componeng::renderer {
@@ -36,6 +37,10 @@ private:
   rhi::IBuffer *m_groupBuffer = nullptr;
   rhi::IImage *m_groupImage = nullptr;
   rhi::ISampler *m_groupSampler = nullptr;
+  // The shader whose layout m_params and m_group were built from. A different
+  // shader, or a recompile of the same one, invalidates both.
+  const Shader *m_shader = nullptr;
+  uint64_t m_shaderGeneration = 0;
 };
 
 } // namespace componeng::renderer

@@ -14,8 +14,8 @@ void CameraSystem::onUpdate(const ecs::SystemState &state) {
   ecs::EntityID mainCameraEntity =
       state.world->getResource<MainCamera>().entity;
 
-  core::TransformComponent &transform =
-      state.world->getComponent<core::TransformComponent>(mainCameraEntity);
+  const core::TransformComponent &transform =
+      state.world->readComponent<core::TransformComponent>(mainCameraEntity);
 
   CameraComponent &camera =
       state.world->getComponent<CameraComponent>(mainCameraEntity);
