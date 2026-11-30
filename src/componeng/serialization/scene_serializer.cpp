@@ -4,7 +4,9 @@
 #include "componeng/ecs/world.hpp"
 #include "componeng/utils/logger.hpp"
 
+#include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <fstream>
 #include <unordered_map>
 #include <utility>
@@ -62,7 +64,8 @@ EntityLocalID serializeEntityReference(ecs::EntityID entity) {
     return 0;
   }
   if (!t_runtimeToLocal) {
-    throw std::runtime_error("Entity reference serialized outside a scene save");
+    throw std::runtime_error(
+        "Entity reference serialized outside a scene save");
   }
   auto it = t_runtimeToLocal->find(entity);
   if (it == t_runtimeToLocal->end()) {
@@ -87,7 +90,8 @@ ecs::EntityID deserializeEntityReference(const nlohmann::json &json) {
       return ecs::INVALID_ENTITY;
     }
     if (!t_localToRuntime) {
-      throw std::runtime_error("Entity reference deserialized outside a scene load");
+      throw std::runtime_error(
+          "Entity reference deserialized outside a scene load");
     }
     auto it = t_localToRuntime->find(localID);
     if (it == t_localToRuntime->end()) {
@@ -108,6 +112,42 @@ ecs::EntityID deserializeEntityReference(const nlohmann::json &json) {
     }
   }
   throw std::runtime_error("Invalid local entity reference");
+}
+
+bool SceneSerializer::validate(const std::string &filename) {
+  std::ifstream file(filename);
+  if (!file) {
+    return false;
+  }
+  try {
+    nlohmann::json data;
+    file >> data;
+    return data.is_object() && data.contains("entities") &&
+           data["entities"].is_array();
+  } catch (const std::exception &) {
+    return false;
+  }
+}
+
+void SceneSerializer::clearScene(ecs::World &world) {
+  // Snapshot first: destroyEntity() changes the free-ID queue while we walk it.
+  std::vector<ecs::EntityID> alive;
+  alive.reserve(world.m_entityManager.getLivingEntityCount());
+  world.m_entityManager.forEachAlive(
+      [&](ecs::EntityID entity) { alive.push_back(entity); });
+
+  for (const ecs::EntityID entity : alive) {
+    world.destroyEntity(entity);
+  }
+
+  // The destroy pass fills the write buffer; clear both so no system sees
+  // destroy events for entities that are already gone.
+  world.m_eventBus.clear();
+  world.time = 0.0;
+  world.simulationTime = 0.0;
+  if (world.hasResource<camera::MainCamera>()) {
+    world.getResource<camera::MainCamera>() = camera::MainCamera{};
+  }
 }
 
 bool SceneSerializer::save(ecs::World &world, const std::string &filename) {
@@ -241,8 +281,8 @@ bool SceneSerializer::load(ecs::World &world, const std::string &filename) {
   }
 
   beginEntityReferenceLoad(localToRuntime);
-  for (std::size_t entityIndex = 0;
-       entityIndex < sceneJson["entities"].size(); ++entityIndex) {
+  for (std::size_t entityIndex = 0; entityIndex < sceneJson["entities"].size();
+       ++entityIndex) {
     if (entityIndex >= loadedRuntimeEntities.size()) {
       continue;
     }

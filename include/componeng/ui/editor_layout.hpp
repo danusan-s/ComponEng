@@ -39,12 +39,17 @@ enum class PanelSlot {
  */
 class EditorLayout {
 public:
+  /** Height reserved for ImGui's top menu bar, in window coordinates. */
+  static constexpr int menuBarHeight() {
+    return kMenuBarHeight;
+  }
+
   /** The free center-top area, where the scene is rendered. */
   static LayoutRect viewport(int width, int height) {
     int left = 0;
     int right = 0;
     const int centerWidth = sideWidths(width, left, right);
-    return {kMargin + left + kGap, kMargin, centerWidth,
+    return {kMargin + left + kGap, kMenuBarHeight + kMargin, centerWidth,
             std::max(1, columnHeight(height) - bottomHeight(height) - kGap)};
   }
 
@@ -83,10 +88,11 @@ public:
                 std::max(1, bar.width - consoleWidth - kGap), bar.height};
       }
     }
-    return {kMargin, kMargin, left, columnHeight(height)};
+    return {kMargin, kMenuBarHeight + kMargin, left, columnHeight(height)};
   }
 
 private:
+  static constexpr int kMenuBarHeight = 28;
   static constexpr int kMargin = 10;
   static constexpr int kGap = 8;
   static constexpr int kLeftWidth = 280;
@@ -116,7 +122,7 @@ private:
   }
 
   static int columnHeight(int height) {
-    return std::max(1, height - 2 * kMargin);
+    return std::max(1, height - kMenuBarHeight - 2 * kMargin);
   }
 
   static LayoutRect bottomBar(int height, const LayoutRect &view) {
@@ -164,13 +170,13 @@ private:
       default:
         break;
     }
-    return band(index, 4, kPrefix, kMargin, height - kMargin);
+    return band(index, 4, kPrefix, kMenuBarHeight + kMargin, height - kMargin);
   }
 
   static Band rightBand(PanelSlot slot, int height) {
     static constexpr double kPrefix[] = {0.0, 0.65, 1.0};
     const int index = slot == PanelSlot::RightBottom ? 1 : 0;
-    return band(index, 2, kPrefix, kMargin, height - kMargin);
+    return band(index, 2, kPrefix, kMenuBarHeight + kMargin, height - kMargin);
   }
 };
 

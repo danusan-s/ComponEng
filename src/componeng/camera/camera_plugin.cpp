@@ -5,6 +5,7 @@
 #include "componeng/camera/main_camera.hpp"
 #include "componeng/core/engine.hpp"
 #include "componeng/core/transform_component.hpp"
+#include "componeng/ecs/world.hpp"
 
 namespace componeng::camera {
 
@@ -14,10 +15,7 @@ void CameraPlugin::build(core::Engine &engine) {
   world.registerSystem<CameraSystem>(ecs::SystemGroup::Presentation);
 }
 
-void CameraPlugin::ready(ecs::World &world) {
-  if (world.hasResource<MainCamera>()) {
-    return;
-  }
+void createDefaultCamera(ecs::World &world) {
   ecs::EntityID cameraEntity = world.createEntity();
   world.addComponents(
       cameraEntity,
@@ -29,6 +27,13 @@ void CameraPlugin::ready(ecs::World &world) {
                       .nearPlane = 0.1f,
                       .farPlane = 10000.0f});
   world.setResource(MainCamera{.entity = cameraEntity});
+}
+
+void CameraPlugin::ready(ecs::World &world) {
+  if (world.hasResource<MainCamera>()) {
+    return;
+  }
+  createDefaultCamera(world);
 }
 
 } // namespace componeng::camera

@@ -28,6 +28,16 @@ public:
   static bool save(ecs::World &world, const std::string &filename);
   static bool load(ecs::World &world, const std::string &filename);
 
+  /** Structural check before a destructive load: open, parse, and confirm the
+   *  file has an `entities` array. Does not validate individual components. */
+  static bool validate(const std::string &filename);
+
+  /** Clears scene state in place: destroys every live entity (including ones
+   *  with no components), drops queued events, resets world time and the main
+   *  camera. Systems, resources, component registrations and the World object
+   *  itself are preserved. */
+  static void clearScene(ecs::World &world);
+
   /** Read-only snapshot for generic editor panels. Uses the World friendship
    *  so no ECS internals have to become public. Entity references are reported
    *  as their runtime IDs via a temporary identity map. */

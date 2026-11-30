@@ -6,6 +6,8 @@
 #include "componeng/events/entity_event.hpp"
 #include "componeng/ui/debug_ui.hpp"
 
+#include "imgui/imgui.h"
+
 #include <algorithm>
 #include <cstddef>
 #include <string>
@@ -57,8 +59,9 @@ void EntityPanelSystem::onUpdate(const componeng::ecs::SystemState &state) {
     }
   }
 
-  if (componeng::ui::DebugUI::addListBox("Live entities", labels,
-                                         &currentItem)) {
+  ImGui::TextUnformatted("Live entities");
+  ImGui::SetNextItemWidth(-1.0f);
+  if (componeng::ui::DebugUI::addListBox("##entities", labels, &currentItem)) {
     selection.entity =
         currentItem >= 0 && currentItem < static_cast<int>(entities.size())
             ? entities[static_cast<std::size_t>(currentItem)]

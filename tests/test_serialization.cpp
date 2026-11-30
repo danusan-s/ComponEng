@@ -1,4 +1,5 @@
 #include "componeng/audio/audio_component.hpp"
+#include "componeng/camera/main_camera.hpp"
 #include "componeng/core/transform_component.hpp"
 #include "componeng/ecs/archetype/archetype.hpp"
 #include "componeng/ecs/component_registry.hpp"
@@ -259,6 +260,43 @@ TEST(SerializationTest, SceneRoundTripPreservesTransformAndColor) {
 TEST(SerializationTest, LoadReportsFailureForMissingFile) {
   auto world = makeSceneWorld();
   EXPECT_FALSE(SceneSerializer::load(*world, "no_such_scene_file.json"));
+}
+
+TEST(SerializationTest, ClearSceneResetsEntitiesCameraAndTime) {
+  auto world = makeSceneWorld();
+  const EntityID entity = world->createEntity();
+  world->addComponents(entity, TransformComponent{},
+                       MeshComponent{.meshName = "cube"});
+  world->setResource<componeng::camera::MainCamera>({.entity = entity});
+  world->time = 12.5;
+  world->simulationTime = 3.25;
+
+  SceneSerializer::clearScene(*world);
+
+  int count = 0;
+  world->query().with<TransformComponent>().each([&](auto) { ++count; });
+  EXPECT_EQ(count, 0);
+  EXPECT_EQ(world->getResource<componeng::camera::MainCamera>().entity,
+            INVALID_ENTITY);
+  EXPECT_DOUBLE_EQ(world->time, 0.0);
+  EXPECT_DOUBLE_EQ(world->simulationTime, 0.0);
+}
+
+TEST(SerializationTest, ValidateRejectsMalformedSceneBeforeClearing) {
+  const std::string path = "test_scene_validate.json";
+  {
+    std::ofstream file(path);
+    file << "{ not json";
+  }
+  EXPECT_FALSE(SceneSerializer::validate(path));
+
+  auto world = makeSceneWorld();
+  const EntityID entity = world->createEntity();
+  world->addComponent(entity, TransformComponent{});
+  ASSERT_TRUE(SceneSerializer::save(*world, path));
+  EXPECT_TRUE(SceneSerializer::validate(path));
+
+  std::remove(path.c_str());
 }
 
 TEST(SerializationTest, SceneUsesLocalEntityIDsForReferences) {

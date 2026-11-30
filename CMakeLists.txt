@@ -142,7 +142,10 @@ target_link_libraries(ComponEng
 
 add_library(ComponEd STATIC
     src/componeng/editor/console_panel_system.cpp
+    src/componeng/editor/editor_menu_bar_system.cpp
     src/componeng/editor/editor_plugin.cpp
+    src/componeng/editor/editor_scene_state.cpp
+    src/componeng/editor/editor_scene_system.cpp
     src/componeng/editor/editor_camera_system.cpp
     src/componeng/editor/entity_panel_system.cpp
     src/componeng/editor/inspector_system.cpp

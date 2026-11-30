@@ -55,6 +55,20 @@ TEST(EditorLayout, PanelsStayInsideWindowAndClearTheViewport) {
   }
 }
 
+TEST(EditorLayout, MenuBarSpaceIsReserved) {
+  const int bar = EditorLayout::menuBarHeight();
+  ASSERT_GT(bar, 0);
+  EXPECT_GE(EditorLayout::viewport(1280, 720).y, bar);
+
+  for (PanelSlot slot : kAllSlots) {
+    const LayoutRect panel = EditorLayout::panel(slot, 1280, 720);
+    if (!slotDrawn(slot)) {
+      continue;
+    }
+    EXPECT_GE(panel.y, bar) << static_cast<int>(slot);
+  }
+}
+
 TEST(EditorLayout, PanelsDoNotOverlapEachOther) {
   for (PanelSlot outer : kAllSlots) {
     if (!slotDrawn(outer))
