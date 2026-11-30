@@ -40,18 +40,19 @@ void CullingSystem::onUpdate(const ecs::SystemState &state) {
   // Refreshed serially up front; the parallel body below only reads.
   const TransformMatrixCache &matrices = refreshTransformMatrices(*state.world);
 
-  auto test = [&](renderer::MeshComponent &m,
+  // Returns the culled state to apply; the caller only takes mutable access
+  // when it differs, so an unchanged frame does not invalidate Mesh versions.
+  auto test = [&](const renderer::MeshComponent &m,
                   const renderer::MaterialComponent &mat,
                   const core::Mat4 &model) {
     if (m.meshID == 0 || mat.materialID == 0) {
-      m.culled = false;
-      return;
+      return false;
     }
 
     const Mesh &mesh = assets.getMesh(m.meshID);
     const float padding = assets.getMaterial(mat.materialID).getBoundsPadding();
     const Aabb world = transformAabb(mesh.bounds(), model, padding);
-    m.culled = !frustum.isBoxInFrustum(world.min, world.max);
+    return !frustum.isBoxInFrustum(world.min, world.max);
   };
 
   // Transform stays in these queries though the body only needs the cached
@@ -62,40 +63,45 @@ void CullingSystem::onUpdate(const ecs::SystemState &state) {
   // bounds under its transform, so culling works with or without a physics
   // collider.
   state.world->query()
-      .read<core::TransformComponent>()
-      .write<renderer::MeshComponent>()
-      .read<renderer::MaterialComponent>()
+      .with<core::TransformComponent, renderer::MeshComponent,
+            renderer::MaterialComponent>()
       .exclude<ProceduralInstancesComponent>()
       .eachChunkParallel(state.world->threadPool(), [&](const auto &chunk) {
         const core::Mat4 *models = matrices.models(chunk.archetypeId());
-        renderer::MeshComponent *meshes =
-            chunk.template data<renderer::MeshComponent>();
-        const renderer::MaterialComponent *materials =
-            chunk.template data<renderer::MaterialComponent>();
         for (std::size_t row = chunk.begin(); row < chunk.end(); ++row) {
-          test(meshes[row], materials[row], models[row]);
+          const bool culled =
+              test(ecs::get<renderer::MeshComponent>(chunk, row),
+                   ecs::get<renderer::MaterialComponent>(chunk, row),
+                   models[row]);
+          if (ecs::get<renderer::MeshComponent>(chunk, row).culled !=
+              culled) {
+            ecs::modify<renderer::MeshComponent>(
+                chunk, row, [culled](auto &mesh) { mesh.culled = culled; });
+          }
         }
       });
 
   // Procedural entities place their instances in the shader, so the mesh's
   // bounds only mean something if they opted in.
   state.world->query()
-      .read<core::TransformComponent>()
-      .write<renderer::MeshComponent>()
-      .read<renderer::MaterialComponent, ProceduralInstancesComponent>()
+      .with<core::TransformComponent, renderer::MeshComponent,
+            renderer::MaterialComponent, ProceduralInstancesComponent>()
       .eachChunk([&](const auto &chunk) {
         const core::Mat4 *models = matrices.models(chunk.archetypeId());
-        renderer::MeshComponent *meshes =
-            chunk.template data<renderer::MeshComponent>();
-        const renderer::MaterialComponent *materials =
-            chunk.template data<renderer::MaterialComponent>();
-        const ProceduralInstancesComponent *procedurals =
-            chunk.template data<ProceduralInstancesComponent>();
         for (std::size_t row = chunk.begin(); row < chunk.end(); ++row) {
-          if (procedurals[row].cull) {
-            test(meshes[row], materials[row], models[row]);
-          } else {
-            meshes[row].culled = false;
+          const auto &mesh = ecs::get<renderer::MeshComponent>(chunk, row);
+          bool culled = false;
+          if (ecs::get<ProceduralInstancesComponent>(chunk, row).cull) {
+            culled = test(
+                mesh,
+                ecs::get<renderer::MaterialComponent>(chunk, row),
+                models[row]);
+          }
+          if (mesh.culled != culled) {
+            ecs::modify<renderer::MeshComponent>(
+                chunk, row, [culled](auto &meshToUpdate) {
+                  meshToUpdate.culled = culled;
+                });
           }
         }
       });

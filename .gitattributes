@@ -1,0 +1,2 @@
+# Vendored upstream sources are kept byte-for-byte from their releases.
+include/third_party/miniaudio.h -whitespace

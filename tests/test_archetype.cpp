@@ -184,6 +184,39 @@ TEST(ArchetypeTest, ColumnVersionTracksWrites) {
   EXPECT_GT(arch.columnVersion(pos), beforeRemove);
 }
 
+TEST(ArchetypeTest, RowVersionsTrackRowsAndNeverReuseAnOldVersion) {
+  componeng::ecs::ComponentRegistry reg = makeRegistry();
+  componeng::ecs::Signature sig;
+  sig.set(reg.getComponentID<Pos>());
+  const auto pos = reg.getComponentID<Pos>();
+
+  componeng::ecs::Archetype arch;
+  arch.init(sig, reg);
+  arch.addEntity(0);
+  arch.addEntity(1);
+
+  const auto row0 = arch.rowVersion(pos, 0);
+  const auto row1 = arch.rowVersion(pos, 1);
+  EXPECT_NE(row0, row1);
+
+  // A mutable accessor bumps only the row it was asked for.
+  arch.write<Pos>(pos, 0).x = 1.0f;
+  EXPECT_NE(arch.rowVersion(pos, 0), row0);
+  EXPECT_EQ(arch.rowVersion(pos, 1), row1);
+
+  // Swap-remove moves row 1 into row 0. Its version moves with the data and
+  // then changes, so a cache cannot mistake it for the same instance.
+  const auto lastBefore = arch.rowVersion(pos, 1);
+  arch.removeEntityAtRow(0);
+  EXPECT_NE(arch.rowVersion(pos, 0), lastBefore);
+
+  // A newly allocated row also gets a fresh version, never a stale one that
+  // a cache might still be holding for that index.
+  const auto reused = arch.rowVersion(pos, 0);
+  arch.addEntity(2);
+  EXPECT_NE(arch.rowVersion(pos, 1), reused);
+}
+
 TEST(ArchetypeTest, ColumnVersionsAreIndependentPerComponent) {
   componeng::ecs::ComponentRegistry reg = makeRegistry();
   componeng::ecs::Signature sig;

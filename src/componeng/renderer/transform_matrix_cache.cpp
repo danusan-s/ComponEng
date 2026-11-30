@@ -12,8 +12,8 @@ TransformMatrixCache &refreshTransformMatrices(ecs::World &world) {
   }
   TransformMatrixCache &cache = world.getResource<TransformMatrixCache>();
 
-  // Both are only inspected, so this never marks a column written.
-  world.query().read<core::TransformComponent, MeshComponent>().eachChunk(
+  // Nothing here takes mutable access, so no version is bumped.
+  world.query().with<core::TransformComponent, MeshComponent>().eachChunk(
       [&cache](const auto &chunk) { cache.refresh(chunk); });
   return cache;
 }

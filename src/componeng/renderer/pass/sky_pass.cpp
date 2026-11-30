@@ -15,9 +15,9 @@ namespace componeng::renderer {
 void SkyPass::execute(const PassContext &ctx) {
   ecs::World &world = ctx.world;
   const SkyboxComponent *sky = nullptr;
-  world.query().read<SkyboxComponent>().each([&](const SkyboxComponent &s) {
+  world.query().with<SkyboxComponent>().each([&](auto item) {
     if (!sky) {
-      sky = &s;
+      sky = &ecs::get<SkyboxComponent>(item);
     }
   });
   if (!sky) {

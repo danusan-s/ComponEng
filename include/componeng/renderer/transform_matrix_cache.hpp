@@ -4,6 +4,7 @@
 #include "componeng/core/types.hpp"
 #include "componeng/ecs/archetype/component_column.hpp"
 #include "componeng/ecs/entity.hpp"
+#include "componeng/ecs/query.hpp"
 
 #include <cstddef>
 #include <stdexcept>
@@ -18,26 +19,20 @@ namespace componeng::renderer {
 /**
  * @brief Model matrices of every Transform+Mesh entity, cached per archetype.
  *
- * Rows are stored in the same order as the archetype's Transform column, so
- * an entity's matrix is `models(archetypeId)[row]`. Each archetype remembers
- * the version of its Transform column that its matrices were built from:
+ * The cache is two-level, matching the ECS version contract:
  *
- *  - version unchanged: nobody has written the column, or added or removed a
- *    row, since. Every matrix is still valid and refresh() returns after one
- *    integer compare, however many entities the archetype holds.
- *  - version changed: something wrote to the column. The version is per
- *    column, not per entity, so it cannot say which rows moved; refresh()
- *    compares each row's position, rotation and scale (nine floats) with what
- *    the matrix was built from and rebuilds only the rows that differ. A
- *    changed version therefore costs no more than the per-entity cache this
- *    replaces, and a stale matrix is impossible even after rows are shuffled
- *    by a swap-remove.
+ *  - an archetype's coarse Transform column version is the fast path. When it
+ *    has not moved, every matrix is still valid and refresh() returns after
+ *    one integer compare.
+ *  - when it has moved, refresh() compares each row's per-component version
+ *    with the one the matrix was built from and recomputes only changed rows.
+ *    Structural changes also move row versions, so a swapped or newly added
+ *    entity is never mistaken for the one that used to occupy the row.
  *
- * The skip relies on the ECS contract that taking write access to a column
- * (a write<>() query, getComponent<T>(), addComponent, ...) bumps its version
- * *before* the data is touched. Holding a `TransformComponent &` across
- * frames and writing through it later, without taking write access again,
- * bypasses that and the cache will not notice.
+ * A row version changes when a system calls set<TransformComponent>() or
+ * modify<TransformComponent>() for that entity (or uses mutable world/archetype
+ * access at the write site). Query writes are scoped to the callback, so a
+ * mutable reference cannot escape and be written later without another bump.
  *
  * Threading: refresh() is serial. models() only reads, so it is safe from
  * parallel query bodies provided every refresh() has already happened.
@@ -46,34 +41,36 @@ class TransformMatrixCache {
 public:
   /**
    * Brings one archetype's matrices up to date. `chunk` is a QueryChunk that
-   * declared TransformComponent (read or write) and covers the whole
-   * archetype, as eachChunk() provides.
+   * declared TransformComponent and covers the whole archetype, as eachChunk()
+   * provides.
    */
   template <typename Chunk> void refresh(const Chunk &chunk) {
     const std::size_t n = chunk.size();
-    const ecs::ColumnVersion version =
-        chunk.template version<core::TransformComponent>();
+    const ecs::ColumnVersion columnVersion =
+        ecs::version<core::TransformComponent>(chunk);
     Slot &slot = slotFor(chunk.archetypeId());
 
     // Row count is implied by the version (adding or removing a row bumps it);
     // it is checked as well because it costs nothing.
-    if (slot.valid && slot.version == version && slot.models.size() == n) {
+    if (slot.valid && slot.version == columnVersion && slot.models.size() == n) {
       return;
     }
 
     const core::TransformComponent *transforms =
-        chunk.template data<core::TransformComponent>();
+        ecs::data<core::TransformComponent>(chunk);
     const std::size_t known = slot.models.size();
     slot.models.resize(n);
-    slot.sources.resize(n);
+    slot.rowVersions.resize(n);
     for (std::size_t i = 0; i < n; ++i) {
-      if (i < known && sameTransform(slot.sources[i], transforms[i])) {
+      const ecs::RowVersion instanceVersion =
+          ecs::rowVersion<core::TransformComponent>(chunk, i);
+      if (i < known && slot.rowVersions[i] == instanceVersion) {
         continue;
       }
-      slot.sources[i] = transforms[i];
+      slot.rowVersions[i] = instanceVersion;
       slot.models[i] = transforms[i].toMatrix();
     }
-    slot.version = version;
+    slot.version = columnVersion;
     slot.valid = true;
   }
 
@@ -96,7 +93,7 @@ public:
 
 private:
   struct Slot {
-    std::vector<core::TransformComponent> sources; // what each matrix is from
+    std::vector<ecs::RowVersion> rowVersions; // version each matrix is from
     std::vector<core::Mat4> models;
     ecs::ColumnVersion version = 0;
     bool valid = false;
@@ -107,15 +104,6 @@ private:
       m_slots.resize(static_cast<std::size_t>(archetype) + 1);
     }
     return m_slots[archetype];
-  }
-
-  static bool sameTransform(const core::TransformComponent &a,
-                            const core::TransformComponent &b) {
-    return a.position.x == b.position.x && a.position.y == b.position.y &&
-           a.position.z == b.position.z && a.rotation.x == b.rotation.x &&
-           a.rotation.y == b.rotation.y && a.rotation.z == b.rotation.z &&
-           a.scale.x == b.scale.x && a.scale.y == b.scale.y &&
-           a.scale.z == b.scale.z;
   }
 
   std::vector<Slot> m_slots;

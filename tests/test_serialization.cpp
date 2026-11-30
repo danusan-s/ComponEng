@@ -229,9 +229,12 @@ TEST(SerializationTest, SceneRoundTripPreservesTransformAndColor) {
   ASSERT_TRUE(SceneSerializer::load(*world, path));
 
   int count = 0;
-  world->query().read<TransformComponent, MeshComponent, ColorComponent>().each(
-      [&](const TransformComponent &t, const MeshComponent &m,
-          const ColorComponent &c) {
+  world->query()
+      .with<TransformComponent, MeshComponent, ColorComponent>()
+      .each([&](auto item) {
+        const auto &t = componeng::ecs::get<TransformComponent>(item);
+        const auto &m = componeng::ecs::get<MeshComponent>(item);
+        const auto &c = componeng::ecs::get<ColorComponent>(item);
         ++count;
         EXPECT_EQ(t.position, Vec3(10.0f, -4.0f, 2.5f));
         EXPECT_EQ(t.rotation, Vec3(0.0f, 90.0f, 0.0f));
@@ -278,8 +281,9 @@ TEST(SerializationTest, SceneUsesLocalEntityIDsForReferences) {
   EntityID foundSource = INVALID_ENTITY;
   EntityID foundTarget = INVALID_ENTITY;
   world.query()
-      .read<ReferenceComponent>()
-      .eachWithEntity([&](EntityID entity, const ReferenceComponent &reference) {
+      .with<ReferenceComponent>()
+      .eachWithEntity([&](EntityID entity, auto item) {
+        const auto &reference = componeng::ecs::get<ReferenceComponent>(item);
         if (reference.target == INVALID_ENTITY) {
           foundTarget = entity;
         } else {

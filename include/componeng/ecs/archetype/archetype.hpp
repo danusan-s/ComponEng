@@ -107,6 +107,18 @@ public:
   }
 
   /**
+   * Non-versioning mutable column access. Query proxies use this to reach a
+   * column and bump individual row versions; the coarse counter is only
+   * bumped when the query flushes its dirty columns.
+   */
+  ComponentColumn &columnForQuery(ComponentID c) {
+    if (!m_signature.test(c)) {
+      throw std::runtime_error("Archetype: Component not in archetype");
+    }
+    return m_columns[columnOf(c)];
+  }
+
+  /**
    * Mutable access to a component's column. Bumps the column's version, so
    * call it when the caller is about to write (or hand out writers), not as a
    * general-purpose accessor.
@@ -129,8 +141,15 @@ public:
     return readColumn(c).get<T>(row);
   }
 
+  /** Current version of one component instance. */
+  RowVersion rowVersion(ComponentID c, std::size_t row) const {
+    return readColumn(c).rowVersion(row);
+  }
+
   template <typename T> T &write(ComponentID c, std::size_t row) {
-    return writeColumn(c).get<T>(row);
+    ComponentColumn &column = writeColumn(c);
+    column.bumpRow(row);
+    return column.get<T>(row);
   }
 
   EntityID getEntityForRow(std::size_t row) const {

@@ -17,18 +17,29 @@ void OrbitingSound::onUpdate(const componeng::ecs::SystemState &state) {
 
   double time = state.world->getSimulationTime();
   state.world->query()
-      .write<componeng::core::TransformComponent>()
-      .read<componeng::audio::AudioComponent>()
-      .each([&](componeng::core::TransformComponent &transform,
-                const componeng::audio::AudioComponent &audio) {
+      .with<componeng::core::TransformComponent,
+            componeng::audio::AudioComponent>()
+      .each([&](auto item) {
+        const auto &transform =
+            componeng::ecs::get<componeng::core::TransformComponent>(item);
+        (void)componeng::ecs::get<componeng::audio::AudioComponent>(item);
         float radius = 40.0f;
         float speed = 1.0f;
         float heightRange = 10.0f;
-        transform.position.x =
-            camTransform.position.x + radius * cos(speed * time);
-        transform.position.y =
+        const float x = camTransform.position.x + radius * cos(speed * time);
+        const float y =
             camTransform.position.y + heightRange * sin(speed * time * 5.0f);
-        transform.position.z =
-            camTransform.position.z + radius * sin(speed * time);
+        const float z = camTransform.position.z + radius * sin(speed * time);
+
+        if (transform.position.x == x && transform.position.y == y &&
+            transform.position.z == z) {
+          return;
+        }
+        componeng::ecs::modify<componeng::core::TransformComponent>(
+            item, [&](auto &mutableTransform) {
+              mutableTransform.position.x = x;
+              mutableTransform.position.y = y;
+              mutableTransform.position.z = z;
+            });
       });
 }

@@ -98,8 +98,12 @@ target_compile_features(ComponEng PUBLIC cxx_std_23)
 target_include_directories(ComponEng
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/include
-        ${CMAKE_CURRENT_SOURCE_DIR}/include/third_party
-        ${CMAKE_CURRENT_SOURCE_DIR}/include/third_party/imgui
+)
+# Vendored headers are not ours to fix; treat them as system headers so their
+# warnings do not trip the engine's -Werror.
+target_include_directories(ComponEng SYSTEM PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/third_party
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/third_party/imgui
 )
 
 target_compile_options(ComponEng PUBLIC

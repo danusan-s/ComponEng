@@ -43,52 +43,74 @@ void AudioSystem::onUpdate(const ecs::SystemState &state) {
   }
 
   state.world->query()
-      .write<AudioComponent>()
-      .read<core::TransformComponent>()
-      .each([&](AudioComponent &audio,
-                const core::TransformComponent &transform) {
-        if (audio.audioID == core::INVALID_HANDLE) {
+      .with<AudioComponent, core::TransformComponent>()
+      .each([&](auto item) {
+        const auto &audioView = ecs::get<AudioComponent>(item);
+        const auto &transform = ecs::get<core::TransformComponent>(item);
+
+        core::HandleID audioID = audioView.audioID;
+        bool play = audioView.play;
+        bool isPlaying = audioView.isPlaying;
+        bool needsWrite = false;
+
+        if (audioID == core::INVALID_HANDLE) {
           // Not registered yet: wait quietly, it may be registered later.
-          if (!audioManager.hasSound(audio.audioName)) {
+          if (!audioManager.hasSound(audioView.audioName)) {
             return;
           }
-          audio.audioID =
-              audioManager.createSound(audio.audioName, audio.is3D, false);
-          if (audio.audioID == core::INVALID_HANDLE) {
+          audioID = audioManager.createSound(audioView.audioName,
+                                             audioView.is3D, false);
+          if (audioID == core::INVALID_HANDLE) {
             return;
           }
-          if (audio.playOnAwake) {
-            audio.play = true;
+          needsWrite = true;
+          if (audioView.playOnAwake) {
+            play = true;
           }
         }
-        if (!audioManager.isValid(audio.audioID)) {
+        if (!audioManager.isValid(audioID)) {
           return;
         }
-        auto &sound = audioManager.getSound(audio.audioID);
+        auto &sound = audioManager.getSound(audioID);
 
-        sound.setVolume(audio.volume)
-            .setPitch(audio.pitch)
-            .setLooping(audio.loop);
-        if (audio.is3D) {
+        sound.setVolume(audioView.volume)
+            .setPitch(audioView.pitch)
+            .setLooping(audioView.loop);
+        if (audioView.is3D) {
           sound
               .setPosition(transform.position.x, transform.position.y,
                            transform.position.z)
-              .set3D(audio.minDistance, audio.maxDistance);
+              .set3D(audioView.minDistance, audioView.maxDistance);
         }
 
         // Follow the requested state. A sound that was playing last frame and
         // is silent now without being asked to stop has reached its end.
-        bool playing = sound.isPlaying();
-        if (audio.play && !playing) {
-          if (audio.isPlaying && !audio.loop) {
-            audio.play = false;
+        const bool playing = sound.isPlaying();
+        if (play && !playing) {
+          if (isPlaying && !audioView.loop) {
+            play = false;
+            needsWrite = true;
           } else {
-            audioManager.playSound(audio.audioID);
+            audioManager.playSound(audioID);
           }
-        } else if (!audio.play && playing) {
-          audioManager.stopSound(audio.audioID);
+        } else if (!play && playing) {
+          audioManager.stopSound(audioID);
         }
-        audio.isPlaying = sound.isPlaying();
+        const bool nowPlaying = sound.isPlaying();
+        if (nowPlaying != isPlaying) {
+          isPlaying = nowPlaying;
+          needsWrite = true;
+        }
+
+        // External sound state changes are not ECS writes; only commit when a
+        // component field actually changed so unchanged audio rows stay valid.
+        if (needsWrite) {
+          ecs::modify<AudioComponent>(item, [&](auto &audio) {
+            audio.audioID = audioID;
+            audio.play = play;
+            audio.isPlaying = isPlaying;
+          });
+        }
       });
 
   audioManager.cleanupFinishedSounds();

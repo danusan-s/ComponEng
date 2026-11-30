@@ -31,8 +31,9 @@ void FrameUniforms::update(ecs::World &world, ecs::EntityID camera) {
 
   core::Vec3 lightDir = kDefaultLightDir;
   core::Vec3 lightColor = kDefaultLightColor;
-  world.query().read<renderer::DirectionalLightComponent>().each(
-      [&](const renderer::DirectionalLightComponent &l) {
+  world.query().with<renderer::DirectionalLightComponent>().each(
+      [&](auto item) {
+        const auto &l = ecs::get<renderer::DirectionalLightComponent>(item);
         lightDir = l.direction;
         lightColor = l.color;
       });

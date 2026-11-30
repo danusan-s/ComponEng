@@ -200,9 +200,12 @@ public:
 #include "componeng/ecs/world.hpp"
 
 void HealthSystem::onUpdate(const componeng::ecs::SystemState& state) {
-    state.world->query().write<mygame::HealthComponent>().each(
-        [](mygame::HealthComponent& health) {
-            if (health.current <= 0.0f) health.current = 0.0f;
+    state.world->query().with<mygame::HealthComponent>().each(
+        [](auto item) {
+            componeng::ecs::modify<mygame::HealthComponent>(
+                item, [](auto& health) {
+                    if (health.current <= 0.0f) health.current = 0.0f;
+                });
         }
     );
 }
@@ -257,46 +260,72 @@ double time = state.world->getTime(); // total elapsed time
 ## 5. Using queries
 
 Queries iterate entities that have a specific set of components. They're the
-primary way systems find their data. Declare each component as `read<>` (you
-only look at it; you get a `const` reference) or `write<>` (you may change it;
-you get a mutable reference and its storage is marked as changed). Callback
-arguments follow declaration order.
+primary way systems find their data. Declare the set with `with<Ts...>()`, then
+choose access on the proxy item: `get<T>()` returns `const T&`, while
+`set<T>(value)` and `modify<T>(fn)` write and bump that entity's row version.
+Mutability is no longer part of the declaration.
 
 ```cpp
 // All entities with a Transform, read-only
-world.query().read<componeng::core::TransformComponent>().each(
-    [](const componeng::core::TransformComponent& t) { /* ... */ }
+world.query().with<componeng::core::TransformComponent>().each(
+    [](auto item) {
+        const auto& t = componeng::ecs::get<componeng::core::TransformComponent>(item);
+        /* ... */
+    }
 );
 
 // Entities with Transform (read) AND Mesh (modified)
 world.query()
-    .read<componeng::core::TransformComponent>()
-    .write<componeng::renderer::MeshComponent>()
-    .each([](const auto& transform, auto& mesh) { /* ... */ });
-
-// With entity ID (needed to add/remove/destroy entities)
-world.query().read<componeng::core::TransformComponent>()
-    .eachWithEntity([](ecs::EntityID e, const auto& transform) {
-        if (shouldDie(e)) world.destroyEntity(e);
+    .with<componeng::core::TransformComponent,
+          componeng::renderer::MeshComponent>()
+    .each([](auto item) {
+        const auto& transform =
+            componeng::ecs::get<componeng::core::TransformComponent>(item);
+        componeng::ecs::modify<componeng::renderer::MeshComponent>(
+            item, [&transform](auto& mesh) {
+                /* ... */
+            });
     });
 
+// With entity ID; apply structural changes after iteration
+std::vector<ecs::EntityID> dead;
+world.query().with<componeng::core::TransformComponent>()
+    .eachWithEntity([&dead](ecs::EntityID e, auto item) {
+        if (shouldDie(e)) dead.push_back(e);
+    });
+for (auto e : dead) world.destroyEntity(e);
+
 // Exclude entities with a component
-world.query().write<componeng::core::TransformComponent>()
+world.query().with<componeng::core::TransformComponent>()
     .exclude<componeng::physics::ColliderComponent>()
-    .each([](auto& transform) { /* ... */ });
+    .each([](auto item) {
+        componeng::ecs::modify<componeng::core::TransformComponent>(
+            item, [](auto& transform) {
+                /* ... */
+            });
+    });
 
 // Parallel over the thread pool
-world.query().write<mygame::HealthComponent>()
+world.query().with<mygame::HealthComponent>()
     .eachParallel(state.world->threadPool(),
-        [](mygame::HealthComponent& h) { /* ... */ });
+        [](auto item) {
+            componeng::ecs::modify<mygame::HealthComponent>(
+                item, [](auto& h) {
+                    /* ... */
+                });
+        });
 ```
 
-A component may be declared only once per query; to both read and modify it,
-declare it `write<>`. Outside queries, `world.getComponent<T>(e)` is a mutable
-(write) access and `world.readComponent<T>(e)` is the read-only one.
+A component may be declared only once per query. Take write access only in the
+branches that write: unchanged rows keep their versions, so caches do less work.
+The mutable reference passed to `modify` is scoped to the callback; to replace a
+whole component in one step, use `set<T>(item, value)` instead. Outside queries,
+`world.getComponent<T>(e)` is a mutable (write) access and
+`world.readComponent<T>(e)` is the read-only one.
 
-> `eachParallel` is great for large entity counts, but don't write to the same
-> component from multiple threads without synchronization.
+> `eachParallel` gives tasks disjoint rows, so per-row version bumps are safe.
+> The coarse column version is bumped once on the calling thread after all
+> tasks finish. Avoid touching components that other systems read simultaneously.
 
 ---
 

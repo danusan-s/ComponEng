@@ -13,6 +13,8 @@
 #include "componeng/renderer/transform_matrix_cache.hpp"
 #include "componeng/utils/logger.hpp"
 
+#include <utility>
+
 namespace componeng::renderer {
 
 void BatchingSystem::onCreate(const ecs::SystemState &state) {
@@ -41,40 +43,51 @@ void BatchingSystem::onUpdate(const ecs::SystemState &state) {
   const IMaterial *lastMaterial = nullptr;
 
   // Resolves an entity's names to ids on its first frame, and returns its
-  // material.
-  auto resolve =
-      [&assetManager](renderer::MeshComponent &m,
-                      renderer::MaterialComponent &mat) -> IMaterial & {
-    if (mat.materialID == 0) {
-      mat.materialID = assetManager.getMaterialID(
+  // material. Name resolution is the only reason to write here, so only those
+  // rows take mutable access and bump their component versions.
+  auto resolve = [&assetManager](const auto &chunk, std::size_t row) {
+    const auto &mat = ecs::get<renderer::MaterialComponent>(chunk, row);
+    const auto &mesh = ecs::get<renderer::MeshComponent>(chunk, row);
+
+    auto materialID = mat.materialID;
+    if (materialID == 0) {
+      materialID = assetManager.getMaterialID(
           mat.materialName.empty() ? core::Name("default_diffuse")
                                    : mat.materialName);
+      ecs::modify<renderer::MaterialComponent>(
+          chunk, row,
+          [materialID](auto &materialToUpdate) {
+            materialToUpdate.materialID = materialID;
+          });
     }
-    IMaterial &material = assetManager.getMaterial(mat.materialID);
-    if (m.meshID == 0) {
-      m.meshID = assetManager.getMeshID(m.meshName.empty() ? core::Name("cube")
-                                                           : m.meshName);
+
+    auto meshID = mesh.meshID;
+    if (meshID == 0) {
+      meshID = assetManager.getMeshID(
+          mesh.meshName.empty() ? core::Name("cube") : mesh.meshName);
+      ecs::modify<renderer::MeshComponent>(chunk, row,
+                                           [meshID](auto &meshToUpdate) {
+                                             meshToUpdate.meshID = meshID;
+                                           });
     }
-    return material;
+
+    return std::pair<IMaterial &, decltype(meshID)>{
+        assetManager.getMaterial(materialID), meshID};
   };
 
   state.world->query()
-      .read<core::TransformComponent>()
-      .write<renderer::MeshComponent, renderer::MaterialComponent>()
+      .with<core::TransformComponent, renderer::MeshComponent,
+            renderer::MaterialComponent>()
       .exclude<ProceduralInstancesComponent>()
       .eachChunk([&](const auto &chunk) {
         const core::Mat4 *models = matrices.models(chunk.archetypeId());
-        const core::TransformComponent *transforms =
-            chunk.template data<core::TransformComponent>();
-        renderer::MeshComponent *meshes =
-            chunk.template data<renderer::MeshComponent>();
-        renderer::MaterialComponent *materials =
-            chunk.template data<renderer::MaterialComponent>();
 
         for (std::size_t row = chunk.begin(); row < chunk.end(); ++row) {
-          renderer::MeshComponent &m = meshes[row];
-          renderer::MaterialComponent &mat = materials[row];
-          IMaterial &material = resolve(m, mat);
+          const auto &m = ecs::get<renderer::MeshComponent>(chunk, row);
+          const auto &mat =
+              ecs::get<renderer::MaterialComponent>(chunk, row);
+          auto [material, resolvedMeshID] = resolve(chunk, row);
+          (void)resolvedMeshID;
 
           if (!m.visible || m.culled) {
             continue;
@@ -107,8 +120,9 @@ void BatchingSystem::onUpdate(const ecs::SystemState &state) {
             batch.instanceData.resize(base + strideFloats);
 
             InstanceWriter writer(layout, batch.instanceData.data() + base);
-            InstanceContext ctx(*state.world, chunk.entity(row),
-                                transforms[row], models[row]);
+            InstanceContext ctx(
+                *state.world, chunk.entity(row),
+                ecs::get<core::TransformComponent>(chunk, row), models[row]);
             lastMaterial->writeInstanceData(ctx, writer);
             if (fade != 0.0f) {
               lastMaterial->writeLodFade(writer, fade);
@@ -139,13 +153,34 @@ void BatchingSystem::onUpdate(const ecs::SystemState &state) {
   // Procedural entities: one batch each, no instance data. The shader places
   // every instance from gl_InstanceID.
   state.world->query()
-      .read<core::TransformComponent>()
-      .write<renderer::MeshComponent, renderer::MaterialComponent>()
-      .read<ProceduralInstancesComponent>()
-      .each([&](const core::TransformComponent &, renderer::MeshComponent &m,
-                renderer::MaterialComponent &mat,
-                const ProceduralInstancesComponent &procedural) {
-        IMaterial &material = resolve(m, mat);
+      .with<core::TransformComponent, renderer::MeshComponent,
+            renderer::MaterialComponent, ProceduralInstancesComponent>()
+      .each([&](auto item) {
+        const auto &mat = ecs::get<renderer::MaterialComponent>(item);
+        const auto &m = ecs::get<renderer::MeshComponent>(item);
+
+        auto materialID = mat.materialID;
+        if (materialID == 0) {
+          materialID = assetManager.getMaterialID(
+              mat.materialName.empty() ? core::Name("default_diffuse")
+                                       : mat.materialName);
+          ecs::modify<renderer::MaterialComponent>(
+              item, [materialID](auto &materialToUpdate) {
+                materialToUpdate.materialID = materialID;
+              });
+        }
+        auto meshID = m.meshID;
+        if (meshID == 0) {
+          meshID = assetManager.getMeshID(
+              m.meshName.empty() ? core::Name("cube") : m.meshName);
+          ecs::modify<renderer::MeshComponent>(item,
+                                               [meshID](auto &meshToUpdate) {
+                                                 meshToUpdate.meshID = meshID;
+                                               });
+        }
+        IMaterial &material = assetManager.getMaterial(materialID);
+        const auto &procedural =
+            ecs::get<ProceduralInstancesComponent>(item);
 
         if (!m.visible || m.culled || procedural.count <= 0) {
           return;

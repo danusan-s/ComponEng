@@ -254,13 +254,17 @@ public:
 #include "componeng/ecs/world.hpp"
 
 void HealthSystem::onUpdate(const componeng::ecs::SystemState& state) {
-    // Query all entities with HealthComponent (we modify it, so write<>)
-    state.world->query().write<mygame::HealthComponent>().each(
-        [](mygame::HealthComponent& health) {
-            if (health.current <= 0.0f) {
-                health.current = 0.0f;
-                health.invulnerable = true;
-            }
+    // Query all entities with HealthComponent. Declare it once with with<>();
+    // modify<>() is the point where we say "this entity's data is written".
+    state.world->query().with<mygame::HealthComponent>().each(
+        [](auto item) {
+            componeng::ecs::modify<mygame::HealthComponent>(
+                item, [](auto& health) {
+                    if (health.current <= 0.0f) {
+                        health.current = 0.0f;
+                        health.invulnerable = true;
+                    }
+                });
         }
     );
 }
@@ -352,27 +356,51 @@ void MySystem::onUpdate(const componeng::ecs::SystemState& state) {
 
 ## Using Queries
 
-Queries let you iterate over entities that have a specific set of components.
-Every component in a query is declared either `read<>` (you only look at it;
-the callback gets a `const` reference) or `write<>` (you may modify it; the
-callback gets a mutable reference). Writing marks the component's storage as
-changed (it bumps the column's version number); reading does not, so prefer
-`read<>` whenever you do not modify the data.
+Queries iterate over entities that have a specific set of components. Declare
+that set once with `with<Ts...>()`, then decide **per access** whether you are
+reading or writing:
+
+- `componeng::ecs::get<T>(item)` (or `get<T>(chunk, row)`) returns `const T&`
+  and changes no version.
+- `componeng::ecs::set<T>(item, value)` (or `set<T>(chunk, row, value)`) replaces
+  the whole component and bumps that component instance's row version.
+- `componeng::ecs::modify<T>(item, fn)` (or `modify<T>(chunk, row, fn)`) gives
+  `fn` a `T&` only for the duration of the call and bumps the row version.
+
+These helpers wrap the proxy member functions so generic lambdas do not need the
+C++ `template` disambiguator. The member forms work too when the lambda parameter
+has an explicit `QueryItem` / `QueryChunk` type. No mutable reference escapes a
+`set` or `modify` call, so the version bump happens at the write site.
+
+The row version lets a cache recompute only the entities that actually changed.
+The query also bumps the coarse column version once per archetype when it
+finishes, so an archetype with no writes can be skipped with one compare. Prefer
+`get<>()` whenever you do not modify the data.
 
 ### Basic Query
 
 ```cpp
-// Read-only: the callback receives a const reference
-world.query().read<mygame::HealthComponent>().each(
-    [](const mygame::HealthComponent& health) {
+// Read-only: get<>() returns const T&
+world.query().with<mygame::HealthComponent>().each(
+    [](auto item) {
+        const auto& health = componeng::ecs::get<mygame::HealthComponent>(item);
         // Inspect each entity
     }
 );
 
-// Mutable: the callback receives a mutable reference
-world.query().write<mygame::HealthComponent>().each(
-    [](mygame::HealthComponent& health) {
-        health.current += 1.0f;
+// Modify fields: modify<>() scopes the T& and marks the row as changed
+world.query().with<mygame::HealthComponent>().each(
+    [](auto item) {
+        componeng::ecs::modify<mygame::HealthComponent>(
+            item, [](auto& health) { health.current += 1.0f; });
+    }
+);
+
+// Replace the whole component: set<>() also marks the row as changed
+world.query().with<mygame::HealthComponent>().each(
+    [](auto item) {
+        componeng::ecs::set<mygame::HealthComponent>(
+            item, mygame::HealthComponent{100.0f, 100.0f});
     }
 );
 ```
@@ -382,18 +410,22 @@ world.query().write<mygame::HealthComponent>().each(
 ```cpp
 // Query entities with BOTH TransformComponent AND HealthComponent
 world.query()
-    .read<componeng::core::TransformComponent>()
-    .write<mygame::HealthComponent>()
-    .each([](const componeng::core::TransformComponent& transform,
-              mygame::HealthComponent& health) {
-        // Process entities with both components
+    .with<componeng::core::TransformComponent, mygame::HealthComponent>()
+    .each([](auto item) {
+        const auto& transform =
+            componeng::ecs::get<componeng::core::TransformComponent>(item);
+        componeng::ecs::modify<mygame::HealthComponent>(
+            item, [&transform](auto& health) {
+                // Process entities with both components
+            });
     });
 ```
 
-Callback arguments follow the order you declare the components in. `read<>` and
-`write<>` each accept several types (`.read<A, B>()`) and can be chained in any
-order. A component can only be declared once per query; if you need to both read
-and modify it, declare it `write<>`.
+`with<>()` accepts any number of types and can be chained with `exclude<>()` in
+any order. A component can only be declared once per query. Callback arguments
+are a single proxy item; the order of declarations only controls which types the
+query requires, not the shape of the callback. Use `get<>()` for reads, and
+`set<>()` or `modify<>()` for writes.
 
 ### Query with Entity ID
 
@@ -401,10 +433,10 @@ If you need the entity ID (e.g., for adding/removing components):
 
 ```cpp
 world.query()
-    .read<componeng::core::TransformComponent, mygame::HealthComponent>()
-    .eachWithEntity([](componeng::ecs::EntityID entity,
-                        const componeng::core::TransformComponent& transform,
-                        const mygame::HealthComponent& health) {
+    .with<componeng::core::TransformComponent, mygame::HealthComponent>()
+    .eachWithEntity([](componeng::ecs::EntityID entity, auto item) {
+        const auto& health =
+            componeng::ecs::get<mygame::HealthComponent>(item);
         if (health.current <= 0) {
             // Can now destroy entity if needed
         }
@@ -418,10 +450,13 @@ Exclude entities that have certain components:
 ```cpp
 // Query all entities with TransformComponent EXCEPT those with ColliderComponent
 world.query()
-    .write<componeng::core::TransformComponent>()
+    .with<componeng::core::TransformComponent>()
     .exclude<componeng::physics::ColliderComponent>()
-    .each([](componeng::core::TransformComponent& transform) {
-        // ...
+    .each([](auto item) {
+        componeng::ecs::modify<componeng::core::TransformComponent>(
+            item, [](auto& transform) {
+                // ...
+            });
     });
 ```
 
@@ -431,14 +466,20 @@ For large numbers of entities, use `eachParallel` to distribute work across thre
 
 ```cpp
 world.query()
-    .write<mygame::HealthComponent>()
+    .with<mygame::HealthComponent>()
     .eachParallel(state.world->threadPool(),
-        [](mygame::HealthComponent& health) {
-            // Processed in parallel
+        [](auto item) {
+            componeng::ecs::modify<mygame::HealthComponent>(
+                item, [](auto& health) {
+                    // Processed in parallel
+                });
         });
 ```
 
-**Note:** Avoid modifying components that other systems read simultaneously. If systems need to write to the same data, synchronize carefully or process serially.
+`eachParallel` gives each task disjoint rows, so `set<>()` and `modify<>()` are
+safe there: the row version is bumped on the worker and the coarse column version
+is bumped once on the calling thread after all tasks finish. Still avoid touching
+components that other systems read simultaneously.
 
 ---
 
@@ -1187,15 +1228,25 @@ int main() {
 
 ```cpp
 void PowerUpSystem::onUpdate(const componeng::ecs::SystemState& state) {
-    state.world->query().write<mygame::PowerUpComponent>().each(
-        [state](mygame::PowerUpComponent& powerUp) {
-            powerUp.duration -= state.deltaTime;
-            if (powerUp.duration <= 0) {
-                // Remove component - entity moves to different archetype
-                state.world->removeComponent<mygame::PowerUpComponent>(/* entity */);
+    std::vector<componeng::ecs::EntityID> expired;
+    state.world->query().with<mygame::PowerUpComponent>().each(
+        [state, &expired](auto item) {
+            bool expiredNow = false;
+            componeng::ecs::modify<mygame::PowerUpComponent>(
+                item, [&](auto& powerUp) {
+                    powerUp.duration -= state.deltaTime;
+                    expiredNow = powerUp.duration <= 0;
+                });
+            if (expiredNow) {
+                expired.push_back(item.entity());
             }
         }
     );
+
+    // Structural changes are applied after iteration, not from inside it.
+    for (auto entity : expired) {
+        state.world->removeComponent<mygame::PowerUpComponent>(entity);
+    }
 }
 ```
 
@@ -1221,11 +1272,14 @@ componeng::ecs::EntityID createEnemy(componeng::ecs::World& world,
 ```cpp
 void MovementSystem::onUpdate(const componeng::ecs::SystemState& state) {
     state.world->query()
-        .write<componeng::core::TransformComponent>()
-        .read<mygame::VelocityComponent>()
-        .each([state](componeng::core::TransformComponent& transform,
-                      const mygame::VelocityComponent& velocity) {
-            transform.position += velocity.linear * state.deltaTime;
+        .with<componeng::core::TransformComponent, mygame::VelocityComponent>()
+        .each([state](auto item) {
+            const auto& velocity =
+                componeng::ecs::get<mygame::VelocityComponent>(item);
+            componeng::ecs::modify<componeng::core::TransformComponent>(
+                item, [&](auto& transform) {
+                    transform.position += velocity.linear * state.deltaTime;
+                });
         });
 }
 ```

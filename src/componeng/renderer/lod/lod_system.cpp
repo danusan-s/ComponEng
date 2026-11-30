@@ -80,12 +80,12 @@ void LodSystem::onUpdate(const ecs::SystemState &state) {
   }
 
   world.query()
-      .read<core::TransformComponent>()
-      .write<MeshComponent, LodComponent>()
+      .with<core::TransformComponent, MeshComponent, LodComponent>()
       .eachParallel(
-          world.threadPool(), [cam, twoTanHalfFov, dither, fadeStep](
-                                  const core::TransformComponent &transform,
-                                  MeshComponent &mesh, LodComponent &lod) {
+          world.threadPool(),
+          [cam, twoTanHalfFov, dither, fadeStep](auto item) {
+            const auto &transform = ecs::get<core::TransformComponent>(item);
+            const auto &lodView = ecs::get<LodComponent>(item);
             const float dx = transform.position.x - cam.x;
             const float dy = transform.position.y - cam.y;
             const float dz = transform.position.z - cam.z;
@@ -94,56 +94,62 @@ void LodSystem::onUpdate(const ecs::SystemState &state) {
             // First level that has a mesh and whose range still
             // covers us; kMaxLevels means "beyond all of them".
             int level = LodComponent::kMaxLevels;
-            if (lod.size > 0.0f) {
+            if (lodView.size > 0.0f) {
               // Screen-height mode: the entity's apparent height as
               // a fraction of the screen's against each threshold.
               const core::Vec3 &s = transform.scale;
               const float worldSize =
-                  lod.size *
+                  lodView.size *
                   std::max({std::fabs(s.x), std::fabs(s.y), std::fabs(s.z)});
               const float coverage =
                   worldSize / (twoTanHalfFov * std::sqrt(distSq) + 1e-6f);
               for (int k = 0; k < LodComponent::kMaxLevels; ++k) {
-                if (lod.mesh[k] != 0 && coverage >= lod.screenHeight[k]) {
+                if (lodView.mesh[k] != 0 &&
+                    coverage >= lodView.screenHeight[k]) {
                   level = k;
                   break;
                 }
               }
             } else {
               for (int k = 0; k < LodComponent::kMaxLevels; ++k) {
-                if (lod.mesh[k] != 0 &&
-                    distSq < lod.distance[k] * lod.distance[k]) {
+                if (lodView.mesh[k] != 0 &&
+                    distSq < lodView.distance[k] * lodView.distance[k]) {
                   level = k;
                   break;
                 }
               }
             }
 
-            const bool changed = level != lod.level;
-            if (!changed && lod.transition >= 1.0f) {
+            const bool changed = level != lodView.level;
+            if (!changed && lodView.transition >= 1.0f) {
               return;
             }
 
-            if (changed) {
-              if (!dither || lod.level < 0) {
-                // Nothing to fade from (first frame) or fading is off.
-                lod.transition = 1.0f;
-              } else if (lod.transition < 1.0f && level == lod.fromLevel) {
-                // Back to the level being faded out: run the fade backwards.
-                lod.fromLevel = lod.level;
-                lod.transition = 1.0f - lod.transition;
-              } else {
-                lod.fromLevel = lod.level;
-                lod.transition = 0.0f;
+            // Only now take mutable access: the common unchanged case does
+            // not invalidate LOD or Mesh versions.
+            ecs::modify<LodComponent>(item, [&](auto &lod) {
+              if (changed) {
+                if (!dither || lod.level < 0) {
+                  // Nothing to fade from (first frame) or fading is off.
+                  lod.transition = 1.0f;
+                } else if (lod.transition < 1.0f && level == lod.fromLevel) {
+                  // Back to the level being faded out: run the fade backwards.
+                  lod.fromLevel = lod.level;
+                  lod.transition = 1.0f - lod.transition;
+                } else {
+                  lod.fromLevel = lod.level;
+                  lod.transition = 0.0f;
+                }
+                lod.level = level;
               }
-              lod.level = level;
-            }
-            if (!dither) {
-              lod.transition = 1.0f;
-            } else if (lod.transition < 1.0f) {
-              lod.transition = std::min(1.0f, lod.transition + fadeStep);
-            }
-            applyLevel(mesh, lod);
+              if (!dither) {
+                lod.transition = 1.0f;
+              } else if (lod.transition < 1.0f) {
+                lod.transition = std::min(1.0f, lod.transition + fadeStep);
+              }
+              ecs::modify<MeshComponent>(
+                  item, [&](auto &mesh) { applyLevel(mesh, lod); });
+            });
           });
 }
 

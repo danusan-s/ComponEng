@@ -82,8 +82,7 @@ TEST(WorldTest, DestroyEveryEntityLeavesArchetypeEmpty) {
   }
 
   int visited = 0;
-  world->query().read<TransformComponent>().each(
-      [&](const TransformComponent &) { ++visited; });
+  world->query().with<TransformComponent>().each([&](auto) { ++visited; });
   EXPECT_EQ(visited, 0);
 }
 

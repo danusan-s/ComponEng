@@ -67,6 +67,7 @@ private:
         continue;
       const auto &src = oldArchetype->readColumn(c);
       auto &dst = newArchetype.writeColumn(c);
+      dst.bumpRow(newRow);
       std::memcpy(dst.at(newRow), src.at(oldRow), src.m_stride);
     }
 
@@ -107,9 +108,9 @@ public:
   }
 
   /**
-   * Mutable access to an entity's component. Counts as a write: it bumps the
-   * version of that component's column in the entity's archetype. Use
-   * readComponent when the data is only inspected.
+   * Mutable access to an entity's component. Counts as a write: it bumps that
+   * component instance's row version and the archetype's coarse column
+   * version. Use readComponent when the data is only inspected.
    */
   template <typename T> T &getComponent(EntityID entity) {
     EntityRecord record = m_entityManager.getRecord(entity);
@@ -123,7 +124,7 @@ public:
     return archetype->write<T>(componentID, record.row);
   }
 
-  /** Read-only counterpart of getComponent; leaves column versions alone. */
+  /** Read-only counterpart of getComponent; leaves versions alone. */
   template <typename T> const T &readComponent(EntityID entity) {
     EntityRecord record = m_entityManager.getRecord(entity);
     ComponentID componentID = m_componentRegistry.getComponentID<T>();
@@ -192,9 +193,14 @@ public:
     migrateEntityToArchetype(record.row, oldSig, newSig, oldArchetype,
                              newArchetype, newRow);
 
-    (new (newArchetype.writeColumn(
-               m_componentRegistry.getComponentID<std::decay_t<Ts>>())
-              .at(newRow)) std::decay_t<Ts>(std::forward<Ts>(components)),
+    ([&](auto &&component) {
+      using Component = std::decay_t<decltype(component)>;
+      ComponentColumn &column = newArchetype.writeColumn(
+          m_componentRegistry.getComponentID<Component>());
+      column.bumpRow(newRow);
+      new (column.at(newRow))
+          Component(std::forward<decltype(component)>(component));
+    }(components),
      ...);
 
     record.archetypeId = newArchetypeId;
@@ -227,8 +233,9 @@ public:
     migrateEntityToArchetype(record.row, oldSig, newSig, oldArchetype,
                              newArchetype, newRow);
 
-    std::memcpy(newArchetype.writeColumn(componentID).at(newRow), componentData,
-                info.size);
+    ComponentColumn &column = newArchetype.writeColumn(componentID);
+    column.bumpRow(newRow);
+    std::memcpy(column.at(newRow), componentData, info.size);
 
     record.archetypeId = newArchetypeId;
     record.row = static_cast<std::uint32_t>(newRow);
@@ -305,15 +312,19 @@ public:
   }
 
   /**
-   * Starts a query. Declare the components it touches, then iterate:
+   * Starts a query. Declare which components an entity must have, then decide
+   * per access whether to read or write:
    *
-   *   world.query().read<Mesh>().write<Transform>().each(
-   *       [](const Mesh &m, Transform &t) { ... });
+   *   world.query().with<Mesh, Transform>().each([](auto item) {
+   *     const auto &mesh = ecs::get<Mesh>(item);
+   *     ecs::modify<Transform>(item, [](auto &transform) {
+   *       ...
+   *     });
+   *   });
    *
-   * read<> components reach the callback as const references and leave column
-   * versions alone; write<> components arrive as mutable references and bump
-   * the version of every column the query touches. Callback arguments follow
-   * declaration order.
+   * get() leaves versions alone. set() and modify() bump that component
+   * instance's row version; the archetype's coarse column version is bumped
+   * once when the query finishes. Chunks expose the same accessors by row.
    */
   Query<> query() {
     std::array<Archetype, MAX_ARCHETYPES> &archetypes =

@@ -2,7 +2,10 @@
 #include "componeng/ecs/query.hpp"
 #include <gtest/gtest.h>
 
+#include <array>
 #include <stdexcept>
+#include <type_traits>
+#include <vector>
 
 struct Pos {
   static constexpr const char *component_name = "Pos";
@@ -59,17 +62,34 @@ makeArchetypes(componeng::ecs::ComponentRegistry &reg) {
   return archs;
 }
 
+using componeng::ecs::ColumnVersion;
+using componeng::ecs::RowVersion;
+
+static ColumnVersion versionOf(componeng::ecs::Archetype &a,
+                               componeng::ecs::ComponentRegistry &reg,
+                               componeng::ecs::ComponentID id) {
+  (void)reg;
+  return a.columnVersion(id);
+}
+
+static RowVersion rowVersionOf(componeng::ecs::Archetype &a,
+                               componeng::ecs::ComponentRegistry &reg,
+                               componeng::ecs::ComponentID id,
+                               std::size_t row) {
+  (void)reg;
+  return a.rowVersion(id, row);
+}
+
+// --- Matching ---------------------------------------------------------------
+
 TEST(QueryTest, MatchesRequiredComponents) {
   componeng::ecs::ComponentRegistry reg = makeRegistry();
   auto archs = makeArchetypes(reg);
 
-  auto q = componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg).write<Pos>();
+  auto q = componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg).with<Pos>();
 
-  // Archetype 0 has Pos
   EXPECT_TRUE(q.matches(archs[0]));
-  // Archetype 1 has Pos + Vel (superset of Pos)
   EXPECT_TRUE(q.matches(archs[1]));
-  // Archetype 2 has Pos + Vel + Mass (superset of Pos)
   EXPECT_TRUE(q.matches(archs[2]));
 }
 
@@ -78,13 +98,10 @@ TEST(QueryTest, MatchesMultipleRequiredComponents) {
   auto archs = makeArchetypes(reg);
 
   auto q =
-      componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg).write<Pos, Vel>();
+      componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg).with<Pos, Vel>();
 
-  // Archetype 0 only has Pos, missing Vel
   EXPECT_FALSE(q.matches(archs[0]));
-  // Archetype 1 has both
   EXPECT_TRUE(q.matches(archs[1]));
-  // Archetype 2 has both (plus Mass)
   EXPECT_TRUE(q.matches(archs[2]));
 }
 
@@ -93,12 +110,10 @@ TEST(QueryTest, ExcludeFiltersCorrectly) {
   auto archs = makeArchetypes(reg);
 
   auto q =
-      componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg).write<Pos, Vel>();
+      componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg).with<Pos, Vel>();
   q.exclude<Mass>();
 
-  // Archetype 2 has Mass, should be excluded
   EXPECT_FALSE(q.matches(archs[2]));
-  // Archetype 1 has Pos + Vel but no Mass
   EXPECT_TRUE(q.matches(archs[1]));
 }
 
@@ -106,14 +121,17 @@ TEST(QueryTest, ExcludeAfterFirstIterationInvalidatesMatches) {
   componeng::ecs::ComponentRegistry reg = makeRegistry();
   auto archs = makeArchetypes(reg);
 
-  auto q = componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg).write<Pos>();
+  auto q = componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg).with<Pos>();
   int first = 0;
-  q.each([&](Pos &) { ++first; });
+  q.each([&](auto item) {
+    (void)componeng::ecs::get<Pos>(item);
+    ++first;
+  });
   EXPECT_EQ(first, 5);
 
   q.exclude<Vel>();
   int second = 0;
-  q.each([&](Pos &) { ++second; });
+  q.each([&](auto) { ++second; });
   EXPECT_EQ(second, 2)
       << "exclude() must rematch after the query has already been run";
 }
@@ -123,11 +141,9 @@ TEST(QueryTest, EachIteratesMatchingArchetypes) {
   auto archs = makeArchetypes(reg);
 
   int count = 0;
-  auto q = componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg).write<Pos>();
-  q.each([&](Pos &p) { ++count; });
+  auto q = componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg).with<Pos>();
+  q.each([&](auto) { ++count; });
 
-  // Archetype 0: 2 entities, Archetype 1: 2 entities, Archetype 2: 1 entity
-  // All have Pos, so 5 total
   EXPECT_EQ(count, 5);
 }
 
@@ -136,8 +152,8 @@ TEST(QueryTest, EachWithEntityProvidesEntityID) {
   auto archs = makeArchetypes(reg);
 
   std::vector<componeng::ecs::EntityID> entities;
-  auto q = componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg).write<Pos>();
-  q.eachWithEntity([&](componeng::ecs::EntityID entity, Pos &p) {
+  auto q = componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg).with<Pos>();
+  q.eachWithEntity([&](componeng::ecs::EntityID entity, auto) {
     entities.push_back(entity);
   });
 
@@ -152,12 +168,10 @@ TEST(QueryTest, ExcludeReturnsReference) {
   auto archs = makeArchetypes(reg);
 
   auto q =
-      componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg).write<Pos, Vel>();
+      componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg).with<Pos, Vel>();
   auto &ref = q.exclude<Mass>();
 
-  // Should return the same object
   EXPECT_EQ(&ref, &q);
-  // Exclusion should be applied
   EXPECT_FALSE(q.matches(archs[2]));
 }
 
@@ -167,91 +181,104 @@ TEST(QueryTest, EachWithExclude) {
 
   int count = 0;
   auto q =
-      componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg).write<Pos, Vel>();
+      componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg).with<Pos, Vel>();
   q.exclude<Mass>();
-  q.each([&](Pos &p, Vel &v) { ++count; });
+  q.each([&](auto) { ++count; });
 
-  // Only archetype 1 matches (Pos + Vel, no Mass)
   EXPECT_EQ(count, 2);
 }
 
-// ---------------------------------------------------------------------------
-// Read / write access and column versions
-// ---------------------------------------------------------------------------
+// --- Per-access versions ----------------------------------------------------
 
-using componeng::ecs::ColumnVersion;
-
-static ColumnVersion versionOf(componeng::ecs::Archetype &a,
-                               componeng::ecs::ComponentRegistry &reg,
-                               componeng::ecs::ComponentID id) {
-  (void)reg;
-  return a.columnVersion(id);
-}
-
-TEST(QueryAccessTest, CallbackArgsFollowDeclarationOrderAndConstness) {
+TEST(QueryAccessTest, AccessorsFollowDeclarationAndConstness) {
   componeng::ecs::ComponentRegistry reg = makeRegistry();
   auto archs = makeArchetypes(reg);
 
   int count = 0;
   componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg)
-      .write<Vel>()
-      .read<Pos>()
-      .each([&](Vel &v, const Pos &p) {
-        static_assert(!std::is_const_v<std::remove_reference_t<decltype(v)>>);
-        static_assert(std::is_const_v<std::remove_reference_t<decltype(p)>>);
+      .with<Vel, Pos>()
+      .each([&](auto item) {
+        static_assert(
+            std::is_same_v<decltype(componeng::ecs::get<Pos>(item)), const Pos &>);
+        static_assert(std::is_void_v<decltype(componeng::ecs::set<Vel>(
+                          item, Vel{}))>);
+        static_assert(std::is_void_v<decltype(componeng::ecs::modify<Vel>(
+                          item, [](auto &) {}))>);
+        componeng::ecs::modify<Vel>(item,
+                                   [](auto &vel) { vel.vx = 1.0f; });
+        (void)componeng::ecs::get<Pos>(item);
         ++count;
       });
-  EXPECT_EQ(count, 3); // archetypes 1 (2 entities) and 2 (1 entity)
+  EXPECT_EQ(count, 3);
 }
 
-TEST(QueryAccessTest, ReadOnlyQueryLeavesVersionsAlone) {
-  componeng::ecs::ComponentRegistry reg = makeRegistry();
-  auto archs = makeArchetypes(reg);
-  const auto pos = reg.getComponentID<Pos>();
-  const auto vel = reg.getComponentID<Vel>();
-
-  const ColumnVersion posBefore = versionOf(archs[1], reg, pos);
-  const ColumnVersion velBefore = versionOf(archs[1], reg, vel);
-
-  componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg)
-      .read<Pos, Vel>()
-      .each([](const Pos &, const Vel &) {});
-
-  EXPECT_EQ(versionOf(archs[1], reg, pos), posBefore);
-  EXPECT_EQ(versionOf(archs[1], reg, vel), velBefore);
-}
-
-TEST(QueryAccessTest, WriteBumpsOnlyWrittenColumns) {
-  componeng::ecs::ComponentRegistry reg = makeRegistry();
-  auto archs = makeArchetypes(reg);
-  const auto pos = reg.getComponentID<Pos>();
-  const auto vel = reg.getComponentID<Vel>();
-  const auto mass = reg.getComponentID<Mass>();
-
-  const ColumnVersion posBefore = versionOf(archs[2], reg, pos);
-  const ColumnVersion velBefore = versionOf(archs[2], reg, vel);
-  const ColumnVersion massBefore = versionOf(archs[2], reg, mass);
-
-  componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg)
-      .write<Pos>()
-      .read<Vel>()
-      .each([](Pos &, const Vel &) {});
-
-  EXPECT_GT(versionOf(archs[2], reg, pos), posBefore);
-  EXPECT_EQ(versionOf(archs[2], reg, vel), velBefore);
-  EXPECT_EQ(versionOf(archs[2], reg, mass), massBefore);
-}
-
-TEST(QueryAccessTest, WriteBumpsOncePerArchetypeNotPerRow) {
+TEST(QueryAccessTest, GetLeavesRowAndColumnVersionsAlone) {
   componeng::ecs::ComponentRegistry reg = makeRegistry();
   auto archs = makeArchetypes(reg);
   const auto pos = reg.getComponentID<Pos>();
 
-  const ColumnVersion before = versionOf(archs[1], reg, pos); // 2 rows
+  const ColumnVersion columnBefore = versionOf(archs[1], reg, pos);
+  const RowVersion rowBefore = rowVersionOf(archs[1], reg, pos, 0);
+
   componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg)
-      .write<Pos>()
-      .each([](Pos &) {});
-  EXPECT_EQ(versionOf(archs[1], reg, pos), before + 1);
+      .with<Pos>()
+      .each([](auto item) { (void)componeng::ecs::get<Pos>(item); });
+
+  EXPECT_EQ(versionOf(archs[1], reg, pos), columnBefore);
+  EXPECT_EQ(rowVersionOf(archs[1], reg, pos, 0), rowBefore);
+}
+
+TEST(QueryAccessTest, ModifyBumpsOnlyThatRowAndColumnOnce) {
+  componeng::ecs::ComponentRegistry reg = makeRegistry();
+  auto archs = makeArchetypes(reg);
+  const auto pos = reg.getComponentID<Pos>();
+
+  const ColumnVersion columnBefore = versionOf(archs[1], reg, pos);
+  const RowVersion row0Before = rowVersionOf(archs[1], reg, pos, 0);
+  const RowVersion row1Before = rowVersionOf(archs[1], reg, pos, 1);
+
+  componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg)
+      .with<Pos>()
+      .each([&](auto item) {
+        if (item.row() == 0)
+          componeng::ecs::modify<Pos>(item, [](auto &pos) { pos.x = 7.0f; });
+      });
+
+  EXPECT_NE(rowVersionOf(archs[1], reg, pos, 0), row0Before);
+  EXPECT_EQ(rowVersionOf(archs[1], reg, pos, 1), row1Before);
+  EXPECT_EQ(versionOf(archs[1], reg, pos), columnBefore + 1);
+}
+
+TEST(QueryAccessTest, SetReplacesValueAndBumpsOnlyThatRowAndColumnOnce) {
+  componeng::ecs::ComponentRegistry reg = makeRegistry();
+  auto archs = makeArchetypes(reg);
+  const auto pos = reg.getComponentID<Pos>();
+
+  const ColumnVersion columnBefore = versionOf(archs[1], reg, pos);
+  const RowVersion row0Before = rowVersionOf(archs[1], reg, pos, 0);
+  const RowVersion row1Before = rowVersionOf(archs[1], reg, pos, 1);
+
+  componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg)
+      .with<Pos>()
+      .each([&](auto item) {
+        if (item.row() == 0)
+          componeng::ecs::set<Pos>(item, Pos{9.0f, 8.0f, 7.0f});
+      });
+
+  EXPECT_NE(rowVersionOf(archs[1], reg, pos, 0), row0Before);
+  EXPECT_EQ(rowVersionOf(archs[1], reg, pos, 1), row1Before);
+  EXPECT_EQ(versionOf(archs[1], reg, pos), columnBefore + 1);
+
+  componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg)
+      .with<Pos>()
+      .each([&](auto item) {
+        if (item.row() == 0) {
+          const auto &value = componeng::ecs::get<Pos>(item);
+          EXPECT_FLOAT_EQ(value.x, 9.0f);
+          EXPECT_FLOAT_EQ(value.y, 8.0f);
+          EXPECT_FLOAT_EQ(value.z, 7.0f);
+        }
+      });
 }
 
 TEST(QueryAccessTest, UnmatchedArchetypesAreNotBumped) {
@@ -260,11 +287,15 @@ TEST(QueryAccessTest, UnmatchedArchetypesAreNotBumped) {
   const auto pos = reg.getComponentID<Pos>();
 
   const ColumnVersion before = versionOf(archs[2], reg, pos);
+  const RowVersion rowBefore = rowVersionOf(archs[2], reg, pos, 0);
   componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg)
-      .write<Pos, Vel>()
+      .with<Pos, Vel>()
       .exclude<Mass>()
-      .each([](Pos &, Vel &) {});
+      .each([](auto item) {
+        componeng::ecs::modify<Pos>(item, [](auto &pos) { pos.x = 1.0f; });
+      });
   EXPECT_EQ(versionOf(archs[2], reg, pos), before);
+  EXPECT_EQ(rowVersionOf(archs[2], reg, pos, 0), rowBefore);
 }
 
 TEST(QueryAccessTest, EmptyArchetypeIsNotBumped) {
@@ -275,8 +306,10 @@ TEST(QueryAccessTest, EmptyArchetypeIsNotBumped) {
   archs[2].removeEntityAtRow(0); // now empty; removal itself bumps
   const ColumnVersion before = versionOf(archs[2], reg, mass);
   componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg)
-      .write<Mass>()
-      .each([](Mass &) {});
+      .with<Mass>()
+      .each([](auto item) {
+        componeng::ecs::modify<Mass>(item, [](auto &mass) { mass.value = 1.0f; });
+      });
   EXPECT_EQ(versionOf(archs[2], reg, mass), before);
 }
 
@@ -285,29 +318,36 @@ TEST(QueryAccessTest, WriteIsVisibleThroughRead) {
   auto archs = makeArchetypes(reg);
 
   componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg)
-      .write<Pos>()
-      .each([](Pos &p) { p.x = 7.0f; });
+      .with<Pos>()
+      .each([](auto item) {
+        componeng::ecs::modify<Pos>(item, [](auto &pos) { pos.x = 7.0f; });
+      });
 
   float sum = 0.0f;
   componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg)
-      .read<Pos>()
-      .each([&](const Pos &p) { sum += p.x; });
+      .with<Pos>()
+      .each([&](auto item) { sum += componeng::ecs::get<Pos>(item).x; });
   EXPECT_FLOAT_EQ(sum, 35.0f);
 }
 
-TEST(QueryAccessTest, EachWithEntityBumpsWriteColumns) {
+TEST(QueryAccessTest, EachWithEntityBumpsOnlyTheRequestedRow) {
   componeng::ecs::ComponentRegistry reg = makeRegistry();
   auto archs = makeArchetypes(reg);
   const auto vel = reg.getComponentID<Vel>();
 
   const ColumnVersion before = versionOf(archs[1], reg, vel);
+  const RowVersion row1Before = rowVersionOf(archs[1], reg, vel, 1);
   componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg)
-      .write<Vel>()
-      .eachWithEntity([](componeng::ecs::EntityID, Vel &) {});
+      .with<Vel>()
+      .eachWithEntity([&](componeng::ecs::EntityID entity, auto item) {
+        if (entity == 2)
+          componeng::ecs::modify<Vel>(item, [](auto &vel) { vel.vx = 1.0f; });
+      });
   EXPECT_EQ(versionOf(archs[1], reg, vel), before + 1);
+  EXPECT_NE(rowVersionOf(archs[1], reg, vel, 0), row1Before);
 }
 
-TEST(QueryAccessTest, EachParallelWritesAndBumpsOnce) {
+TEST(QueryAccessTest, EachParallelWritesAndBumpsColumnOnce) {
   componeng::ecs::ComponentRegistry reg;
   reg.registerComponent<Pos>();
   std::array<componeng::ecs::Archetype, componeng::ecs::MAX_ARCHETYPES> archs;
@@ -320,17 +360,25 @@ TEST(QueryAccessTest, EachParallelWritesAndBumpsOnce) {
 
   const auto pos = reg.getComponentID<Pos>();
   const ColumnVersion before = archs[0].columnVersion(pos);
+  std::vector<RowVersion> rowsBefore;
+  for (int i = 0; i < kRows; ++i)
+    rowsBefore.push_back(archs[0].rowVersion(pos, static_cast<std::size_t>(i)));
 
   componeng::ecs::ThreadPool pool(4);
   componeng::ecs::Query<>(archs, 1, reg)
-      .write<Pos>()
-      .eachParallel(pool, [](Pos &p) { p.x = 3.0f; });
+      .with<Pos>()
+      .eachParallel(pool, [](auto item) {
+        componeng::ecs::modify<Pos>(item, [](auto &pos) { pos.x = 3.0f; });
+      });
 
   EXPECT_EQ(archs[0].columnVersion(pos), before + 1);
+  for (int i = 0; i < kRows; ++i) {
+    ASSERT_NE(archs[0].rowVersion(pos, static_cast<std::size_t>(i)),
+              rowsBefore[static_cast<std::size_t>(i)]);
+  }
   float sum = 0.0f;
-  componeng::ecs::Query<>(archs, 1, reg).read<Pos>().each([&](const Pos &p) {
-    sum += p.x;
-  });
+  componeng::ecs::Query<>(archs, 1, reg).with<Pos>().each(
+      [&](auto item) { sum += componeng::ecs::get<Pos>(item).x; });
   EXPECT_FLOAT_EQ(sum, 3.0f * kRows);
 }
 
@@ -346,9 +394,9 @@ TEST(QueryAccessTest, EachParallelRethrowsTaskExceptions) {
 
   componeng::ecs::ThreadPool pool(4);
   EXPECT_THROW(componeng::ecs::Query<>(archs, 1, reg)
-                   .write<Pos>()
+                   .with<Pos>()
                    .eachParallel(pool,
-                                 [](Pos &) { throw std::runtime_error("boom"); }),
+                                 [](auto) { throw std::runtime_error("boom"); }),
                std::runtime_error);
 }
 
@@ -356,7 +404,7 @@ TEST(QueryAccessTest, ExcludeAccumulates) {
   componeng::ecs::ComponentRegistry reg = makeRegistry();
   auto archs = makeArchetypes(reg);
 
-  auto q = componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg).read<Pos>();
+  auto q = componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg).with<Pos>();
   q.exclude<Vel>();
   q.exclude<Mass>();
   EXPECT_TRUE(q.matches(archs[0]));
@@ -372,19 +420,21 @@ TEST(QueryAccessTest, RangeForIteratesAndVersionsWrites) {
 
   const ColumnVersion posBefore = versionOf(archs[1], reg, pos);
   const ColumnVersion velBefore = versionOf(archs[1], reg, vel);
+  const RowVersion row1Before = rowVersionOf(archs[1], reg, pos, 1);
 
   auto q = componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg)
-               .write<Pos>()
-               .read<Vel>();
+               .with<Pos, Vel>();
   int count = 0;
-  for (auto [p, v] : q) {
-    p.x = 1.0f;
-    (void)v;
+  for (auto item : q) {
+    if (item.row() == 0)
+      componeng::ecs::modify<Pos>(item, [](auto &pos) { pos.x = 1.0f; });
+    (void)componeng::ecs::get<Vel>(item);
     ++count;
   }
   EXPECT_EQ(count, 3);
   EXPECT_EQ(versionOf(archs[1], reg, pos), posBefore + 1);
   EXPECT_EQ(versionOf(archs[1], reg, vel), velBefore);
+  EXPECT_EQ(rowVersionOf(archs[1], reg, pos, 1), row1Before);
 }
 
 TEST(QueryAccessTest, RangeForSkipsEmptyArchetypes) {
@@ -393,18 +443,16 @@ TEST(QueryAccessTest, RangeForSkipsEmptyArchetypes) {
   archs[0].removeEntityAtRow(1);
   archs[0].removeEntityAtRow(0); // first matching archetype is now empty
 
-  auto q = componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg).read<Pos>();
+  auto q = componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg).with<Pos>();
   int count = 0;
-  for (auto [p] : q) {
-    (void)p;
+  for (auto item : q) {
+    (void)componeng::ecs::get<Pos>(item);
     ++count;
   }
   EXPECT_EQ(count, 3);
 }
 
-// ---------------------------------------------------------------------------
-// Chunks
-// ---------------------------------------------------------------------------
+// --- Chunks -----------------------------------------------------------------
 
 TEST(QueryChunkTest, EachChunkVisitsEveryNonEmptyArchetypeOnce) {
   componeng::ecs::ComponentRegistry reg = makeRegistry();
@@ -415,7 +463,7 @@ TEST(QueryChunkTest, EachChunkVisitsEveryNonEmptyArchetypeOnce) {
   std::vector<size_t> sizes;
   std::vector<componeng::ecs::ArchetypeID> ids;
   componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg)
-      .read<Pos>()
+      .with<Pos>()
       .eachChunk([&](const auto &chunk) {
         sizes.push_back(chunk.size());
         ids.push_back(chunk.archetypeId());
@@ -427,49 +475,59 @@ TEST(QueryChunkTest, EachChunkVisitsEveryNonEmptyArchetypeOnce) {
   EXPECT_EQ(ids, (std::vector<componeng::ecs::ArchetypeID>{1, 2}));
 }
 
-TEST(QueryChunkTest, DataIsARowIndexedArrayWithDeclaredConstness) {
+TEST(QueryChunkTest, GetSetAndModifyAreRowIndexedAndConstReads) {
   componeng::ecs::ComponentRegistry reg = makeRegistry();
   auto archs = makeArchetypes(reg);
 
   componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg)
-      .write<Pos>()
-      .read<Vel>()
+      .with<Pos, Vel>()
       .eachChunk([&](const auto &chunk) {
         static_assert(
-            std::is_same_v<decltype(chunk.template data<Pos>()), Pos *>);
+            std::is_same_v<decltype(componeng::ecs::data<Pos>(chunk)), const Pos *>);
         static_assert(
-            std::is_same_v<decltype(chunk.template data<Vel>()), const Vel *>);
-        Pos *pos = chunk.template data<Pos>();
-        for (size_t row = chunk.begin(); row < chunk.end(); ++row)
-          pos[row].x = static_cast<float>(chunk.entity(row));
+            std::is_same_v<decltype(componeng::ecs::get<Vel>(chunk, 0)), const Vel &>);
+        static_assert(std::is_void_v<decltype(componeng::ecs::set<Pos>(
+                          chunk, 0, Pos{}))>);
+        static_assert(std::is_void_v<decltype(componeng::ecs::modify<Pos>(
+                          chunk, 0, [](auto &) {}))>);
+        const Pos *pos = componeng::ecs::data<Pos>(chunk);
+        for (size_t row = chunk.begin(); row < chunk.end(); ++row) {
+          (void)pos[row];
+          componeng::ecs::modify<Pos>(chunk, row, [&](auto &position) {
+            position.x = static_cast<float>(chunk.entity(row));
+          });
+        }
       });
 
-  // Only archetypes holding Vel (entities 2, 3, 4) were written.
   float sum = 0.0f;
   componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg)
-      .read<Pos, Vel>()
+      .with<Pos, Vel>()
       .eachWithEntity(
-          [&](componeng::ecs::EntityID e, const Pos &p, const Vel &) {
-            EXPECT_FLOAT_EQ(p.x, static_cast<float>(e));
-            sum += p.x;
+          [&](componeng::ecs::EntityID e, auto item) {
+            EXPECT_FLOAT_EQ(componeng::ecs::get<Pos>(item).x, static_cast<float>(e));
+            sum += componeng::ecs::get<Pos>(item).x;
           });
   EXPECT_FLOAT_EQ(sum, 2 + 3 + 4);
 }
 
-TEST(QueryChunkTest, ChunkReportsTheColumnVersion) {
+TEST(QueryChunkTest, ChunkReportsColumnAndRowVersions) {
   componeng::ecs::ComponentRegistry reg = makeRegistry();
   auto archs = makeArchetypes(reg);
 
   componeng::ecs::ColumnVersion seen = 0;
+  RowVersion rowSeen = 0;
   componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg)
-      .read<Pos>()
+      .with<Pos>()
       .exclude<Vel>()
-      .eachChunk(
-          [&](const auto &chunk) { seen = chunk.template version<Pos>(); });
+      .eachChunk([&](const auto &chunk) {
+        seen = componeng::ecs::version<Pos>(chunk);
+        rowSeen = componeng::ecs::rowVersion<Pos>(chunk, 0);
+      });
   EXPECT_EQ(seen, archs[0].columnVersion(reg.getComponentID<Pos>()));
+  EXPECT_EQ(rowSeen, archs[0].rowVersion(reg.getComponentID<Pos>(), 0));
 }
 
-TEST(QueryChunkTest, ReadChunkLeavesVersionsAloneWriteChunkBumpsOnce) {
+TEST(QueryChunkTest, ReadChunkLeavesVersionsAlone) {
   componeng::ecs::ComponentRegistry reg = makeRegistry();
   auto archs = makeArchetypes(reg);
   const auto pos = reg.getComponentID<Pos>();
@@ -477,12 +535,18 @@ TEST(QueryChunkTest, ReadChunkLeavesVersionsAloneWriteChunkBumpsOnce) {
 
   const auto posBefore = archs[1].columnVersion(pos);
   const auto velBefore = archs[1].columnVersion(vel);
+  const auto rowBefore = archs[1].rowVersion(pos, 0);
   componeng::ecs::Query<>(archs, ARCHETYPE_COUNT, reg)
-      .write<Pos>()
-      .read<Vel>()
-      .eachChunk([](const auto &) {});
-  EXPECT_EQ(archs[1].columnVersion(pos), posBefore + 1);
+      .with<Pos, Vel>()
+      .eachChunk([](const auto &chunk) {
+        for (size_t row = chunk.begin(); row < chunk.end(); ++row) {
+          (void)componeng::ecs::get<Pos>(chunk, row);
+          (void)componeng::ecs::get<Vel>(chunk, row);
+        }
+      });
+  EXPECT_EQ(archs[1].columnVersion(pos), posBefore);
   EXPECT_EQ(archs[1].columnVersion(vel), velBefore);
+  EXPECT_EQ(archs[1].rowVersion(pos, 0), rowBefore);
 }
 
 TEST(QueryChunkTest, ParallelChunksCoverEveryRowExactlyOnce) {
@@ -497,8 +561,8 @@ TEST(QueryChunkTest, ParallelChunksCoverEveryRowExactlyOnce) {
     archs[0].addEntity(static_cast<componeng::ecs::EntityID>(i));
 
   // Column memory starts uninitialised, so zero it first.
-  componeng::ecs::Query<>(archs, 1, reg).write<Pos>().each([](Pos &p) {
-    p.x = 0.0f;
+  componeng::ecs::Query<>(archs, 1, reg).with<Pos>().each([](auto item) {
+    componeng::ecs::modify<Pos>(item, [](auto &pos) { pos.x = 0.0f; });
   });
 
   const auto pos = reg.getComponentID<Pos>();
@@ -506,18 +570,18 @@ TEST(QueryChunkTest, ParallelChunksCoverEveryRowExactlyOnce) {
 
   componeng::ecs::ThreadPool pool(4);
   componeng::ecs::Query<>(archs, 1, reg)
-      .write<Pos>()
+      .with<Pos>()
       .eachChunkParallel(pool, [](const auto &chunk) {
-        Pos *p = chunk.template data<Pos>();
         for (size_t row = chunk.begin(); row < chunk.end(); ++row)
-          p[row].x += 1.0f; // twice would show as 2
+          componeng::ecs::modify<Pos>(chunk, row,
+                                      [](auto &pos) { pos.x += 1.0f; });
       });
 
   EXPECT_EQ(archs[0].columnVersion(pos), before + 1);
   size_t visited = 0;
-  componeng::ecs::Query<>(archs, 1, reg).read<Pos>().each([&](const Pos &p) {
+  componeng::ecs::Query<>(archs, 1, reg).with<Pos>().each([&](auto item) {
     ++visited;
-    EXPECT_FLOAT_EQ(p.x, 1.0f);
+    EXPECT_FLOAT_EQ(componeng::ecs::get<Pos>(item).x, 1.0f);
   });
   EXPECT_EQ(visited, kRows);
 }

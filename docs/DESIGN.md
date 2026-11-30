@@ -99,7 +99,7 @@ template <typename T> const T& readComponent(EntityID);     // Read-only ref
 template <typename T> void registerComponent();             // Register component type
 template <typename T>
 std::shared_ptr<T> registerSystem(SystemGroup group = SystemGroup::Simulation);
-Query<> query();                                            // .read<>() / .write<>()
+Query<> query();                                            // .with<Ts...>(), get/set/modify
 template <typename T> void emitEvent(const T& event);       // Emit typed event
 template <typename T> const std::vector<T>& getEvents();    // Read emitted events
 template <typename T> void setResource(T&& value);          // Set shared resource
@@ -208,18 +208,23 @@ Entities with identical component sets are grouped into archetypes:
 - Uses swap-remove for O(1) removal
 - Carries a monotonic `ColumnVersion` (`uint64_t`, starts at 0) that is bumped
   whenever the column is, or may have been, written
+- Carries one monotonic `RowVersion` per row, so caches can tell which component
+  instances changed inside a column
 
-**Column versions and access** - an archetype hands out columns two ways:
+**Versions and access** - an archetype hands out columns two ways:
 ```cpp
 const ComponentColumn& readColumn(ComponentID) const;  // no version change
-ComponentColumn&       writeColumn(ComponentID);       // bumps the version
+ComponentColumn&       writeColumn(ComponentID);       // bumps versions
 ColumnVersion          columnVersion(ComponentID) const;
+RowVersion             rowVersion(ComponentID, size_t row) const;
 ```
-Adding or removing a row also bumps every affected column. A consumer that
-remembers the version it last saw can detect "something wrote to this column"
-by comparing for inequality. Versions are per column, per archetype: they say
-*that* a column was written, not which rows. The counter is not atomic; it is
-only bumped on the thread that starts a write, never inside a parallel loop.
+Adding or removing a row also bumps every affected column and gives moved/new
+rows fresh row versions. A consumer that remembers a version can detect writes
+by comparing for inequality. `ColumnVersion` is a cheap coarse check per
+archetype; `RowVersion` identifies one component instance and stays unique even
+when a row is reused, so a cache cannot mistake a new entity for an old one.
+Row versions are atomic and may be bumped on worker threads. Coarse column
+versions are flushed once on the calling thread after a query finishes.
 
 **Entity Movement Flow**:
 ```
@@ -235,83 +240,106 @@ Entity with signature {Transform, Mesh}
 ### 7. Query System (`ecs/query.hpp`)
 
 Type-safe iteration over entities matching component requirements. A query
-declares, per component, whether it only *reads* it or may *write* it:
+declares which components an entity must have with `with<Ts...>()`. Mutability
+is decided at access time by the proxy handed to the callback:
 
 ```cpp
-// Transform is read-only, Mesh may be modified
+// Both components are required. Transform is read, Mesh may be modified.
 auto query = world.query()
-                 .read<TransformComponent>()
-                 .write<MeshComponent>();
+                 .with<TransformComponent, MeshComponent>();
 
-// Callback parameters follow declaration order:
-// `const T&` for read<>, `T&` for write<>
-query.each([](const TransformComponent& t, MeshComponent& m) {
-    // Process entity
+// Each callback receives one QueryItem. get<T>() is const-only; set<T>() and
+// modify<T>() write and bump that component instance's row version.
+query.each([](auto item) {
+    const auto& t = componeng::ecs::get<TransformComponent>(item);
+    componeng::ecs::modify<MeshComponent>(item, [](auto& m) {
+        // Process entity
+    });
 });
 
 // Iterate with EntityID
-query.eachWithEntity([](EntityID e, const TransformComponent& t, MeshComponent& m) {
+query.eachWithEntity([](EntityID e, auto item) {
     // Process entity with ID
 });
 
 // Parallel execution using ThreadPool
-query.eachParallel(threadPool, [](const TransformComponent& t, MeshComponent& m) {
-    // Process in parallel
+query.eachParallel(threadPool, [](auto item) {
+    componeng::ecs::modify<MeshComponent>(item, [](auto& m) {
+        // Process in parallel
+    });
 });
 
 // Exclude entities with certain components (does not appear in the callback)
 query.exclude<ColliderComponent>();
 ```
 
-`read<>` and `write<>` take any number of types and can be chained in any
-order. A component may be declared only once; to read and write the same type,
-declare it `write<>` (declaring it twice is a compile error).
+`with<>()` takes any number of types and can be chained with `exclude<>()`.
+A component may be declared only once (declaring it twice is a compile error).
 
-**Versioning.** Each time a query runs, every `write<>` column of every
-matching, non-empty archetype has its version bumped once (not per row), up
-front on the calling thread. `read<>` columns are never touched, and neither
-are archetypes the query does not match or that have no entities. For range-for
-iteration the bump happens when iteration enters an archetype.
+**Versioning.** `set<T>()` and `modify<T>()` bump T's per-row version at the
+write site, so only rows that were actually opened for writing look changed to
+caches. The mutable reference handed to `modify` is scoped to its callback, so
+it cannot escape and be written later without another bump. The query flushes a
+single coarse column-version bump per matching, non-empty archetype when it
+finishes; a cache can skip a wholly unchanged archetype with one compare.
+Read-only access never touches either version, and neither do archetypes the
+query does not match or that have no entities. For range-for iteration the
+flush happens when the iterator is destroyed, including early `break`s.
+Parallel tasks bump disjoint row versions on worker threads; the coarse counter
+is always bumped on the calling thread after `waitAll()`.
 
 **Chunks.** `eachChunk(fn)` (and `eachChunkParallel(pool, fn)`) hand the
 callback one archetype at a time instead of one entity at a time, as a
 `QueryChunk`. It exposes what only the archetype knows: `size()` (rows),
-`archetypeId()`, `entity(row)`, `version<T>()` (T's current column version), and
-`data<T>()`, T's column as a contiguous array indexed by row (`const T*` for
-`read<>`, `T*` for `write<>`). Loop `for (row = chunk.begin(); row <
-chunk.end(); ++row)`; in the parallel variant each task gets a sub-range.
+`archetypeId()`, `entity(row)`, `version<T>()` (T's current column version),
+`rowVersion<T>(row)` (one component instance's version), `get<T>(row)` /
+`set<T>(row, value)` / `modify<T>(row, fn)`, and `data<T>()` (a **const**
+contiguous array indexed by row). Loop
+`for (row = chunk.begin(); row < chunk.end(); ++row)`; in the parallel variant
+each task gets a sub-range. There is no mutable `dataMut<T>()`: go through
+`set<T>(row, value)` or `modify<T>(row, fn)` so the row version is recorded.
 
 ```cpp
-world.query().read<TransformComponent>().write<MeshComponent>().eachChunk(
+world.query().with<TransformComponent, MeshComponent>().eachChunk(
     [](const auto& chunk) {
-        const TransformComponent* t = chunk.template data<TransformComponent>();
-        MeshComponent* m = chunk.template data<MeshComponent>();
-        for (size_t row = chunk.begin(); row < chunk.end(); ++row) { /* ... */ }
+        const TransformComponent* t = componeng::ecs::data<TransformComponent>(chunk);
+        for (size_t row = chunk.begin(); row < chunk.end(); ++row) {
+            componeng::ecs::modify<MeshComponent>(chunk, row, [](auto& m) {
+                // m is writable here; t[row] can only be read
+            });
+        }
     });
 ```
 
-A write declaration is a statement of intent: the version is bumped even if the
-callback ends up not changing anything. Declare `read<>` wherever you only look.
+A write access is a statement of intent: the row version is bumped even if the
+callback ends up not changing the value. Use `get<>()` wherever you only look;
+the finer-grained access is what lets systems such as culling avoid invalidating
+meshes for an unchanged frame.
 
 #### Transform matrix cache (`renderer/transform_matrix_cache.hpp`)
 
 Culling and batching both need each renderable's model matrix. The shared
 `TransformMatrixCache` (a World resource, filled by `refreshTransformMatrices`)
-keeps those matrices per archetype, row-aligned with the Transform column, and
-remembers the Transform column version they were built from:
+keeps those matrices per archetype, row-aligned with the Transform column. It
+uses both levels of versioning:
 
-- **Version unchanged** - nothing wrote the column or added/removed a row, so
-  every matrix is valid. The archetype costs one integer compare, however many
-  entities it holds.
-- **Version changed** - the version is per column, not per entity, so it cannot
-  say which rows moved. Each row's nine transform floats are compared with what
-  its matrix was built from, and only differing rows are rebuilt.
+- **Coarse version unchanged** - nothing wrote the column or added/removed a
+  row, so every matrix is valid. The archetype costs one integer compare,
+  however many entities it holds.
+- **Coarse version changed** - inspect each row's `RowVersion` and recompute
+  only rows whose version differs from the one the matrix was built from.
+  Structural changes give swapped and newly allocated rows fresh versions, so
+  a cache entry can never be reused for a different entity.
 
-The skip relies on write access bumping the version *before* data is touched
-(`write<>()` queries, `getComponent<T>()`, `addComponent`, ...). Keeping a
-`TransformComponent&` across frames and writing through it later bypasses that.
-Anything that only inspects a transform should use `read<>()` or
-`readComponent<T>()` so it does not invalidate the cache for its archetype.
+Mutations must be expressed through a versioning access path
+(`ecs::set<TransformComponent>(item, value)`,
+`ecs::modify<TransformComponent>(item, fn)`, `world.getComponent<T>()`,
+`addComponent`, ...). Query writes are scoped to `set`/`modify`, so the mutable
+reference cannot escape. Outside a query, call `world.getComponent<T>()` at the
+write site; retaining that reference across frames and writing through it later
+bypasses versioning. Anything that only inspects a transform should use
+`get<TransformComponent>()` or `world.readComponent<T>()` so it invalidates
+nothing.
 
 ### 8. System Architecture (`ecs/system.hpp`, `ecs/system_manager.hpp`)
 

@@ -39,7 +39,7 @@ EntityID spawn(World &world, float x, bool withMesh = true) {
 std::map<EntityID, Mat4> refreshAndRead(World &world,
                                         TransformMatrixCache &cache) {
   std::map<EntityID, Mat4> out;
-  world.query().read<TransformComponent, MeshComponent>().eachChunk(
+  world.query().with<TransformComponent, MeshComponent>().eachChunk(
       [&](const auto &chunk) {
         cache.refresh(chunk);
         const Mat4 *models = cache.models(chunk.archetypeId());
@@ -100,8 +100,8 @@ TEST(TransformMatrixCache, ReadOnlyAccessDoesNotInvalidate) {
   // None of these may bump the Transform column.
   (void)world->readComponent<TransformComponent>(e);
   (void)world->tryReadComponent<TransformComponent>(e);
-  world->query().read<TransformComponent>().each(
-      [](const TransformComponent &) {});
+  world->query().with<TransformComponent>().each(
+      [](auto item) { (void)componeng::ecs::get<TransformComponent>(item); });
 
   EXPECT_FLOAT_EQ(tx(refreshAndRead(*world, cache).at(e)), 1.0f);
 }
@@ -124,12 +124,14 @@ TEST(TransformMatrixCache, WriteQueryInvalidates) {
   TransformMatrixCache cache;
   refreshAndRead(*world, cache);
 
-  world->query().write<TransformComponent>().each(
-      [](TransformComponent &t) { t.position.x = 7.0f; });
+  world->query().with<TransformComponent>().each([](auto item) {
+    componeng::ecs::modify<TransformComponent>(
+        item, [](auto &transform) { transform.position.x = 7.0f; });
+  });
   EXPECT_FLOAT_EQ(tx(refreshAndRead(*world, cache).at(e)), 7.0f);
 }
 
-TEST(TransformMatrixCache, ChangedVersionRebuildsOnlyWhatMoved) {
+TEST(TransformMatrixCache, ChangedRowRebuildsOnlyThatRow) {
   auto world = makeWorld();
   EntityID a = spawn(*world, 1.0f);
   EntityID b = spawn(*world, 2.0f);
@@ -137,15 +139,19 @@ TEST(TransformMatrixCache, ChangedVersionRebuildsOnlyWhatMoved) {
   TransformMatrixCache cache;
   refreshAndRead(*world, cache);
 
-  // `b` is changed without a bump; `a` is changed with one. The bump forces a
-  // per-row compare of the whole archetype, which then picks up both: a row
-  // whose floats differ is always rebuilt.
+  // `a` takes mutable access through the ECS; `b` is changed behind its back.
+  // The column bump makes the cache look, but only `a`'s row version changed,
+  // so `b` is correctly left as the cache last saw it.
   writeBehindTheEcsBack(*world, b, 20.0f);
-  world->getComponent<TransformComponent>(a).position.x = 10.0f;
+  world->query().with<TransformComponent>().each([&](auto item) {
+    if (item.entity() == a)
+      componeng::ecs::modify<TransformComponent>(
+          item, [](auto &transform) { transform.position.x = 10.0f; });
+  });
 
   auto m = refreshAndRead(*world, cache);
   EXPECT_FLOAT_EQ(tx(m.at(a)), 10.0f);
-  EXPECT_FLOAT_EQ(tx(m.at(b)), 20.0f);
+  EXPECT_FLOAT_EQ(tx(m.at(b)), 2.0f);
 }
 
 TEST(TransformMatrixCache, MatricesFollowRowsAfterSwapRemove) {
@@ -215,7 +221,7 @@ TEST(TransformMatrixCache,
   EXPECT_EQ(&cache, &world->getResource<TransformMatrixCache>());
 
   float found = -1.0f;
-  world->query().read<TransformComponent, MeshComponent>().eachChunk(
+  world->query().with<TransformComponent, MeshComponent>().eachChunk(
       [&](const auto &chunk) {
         const Mat4 *models = cache.models(chunk.archetypeId());
         for (std::size_t row = chunk.begin(); row < chunk.end(); ++row)
