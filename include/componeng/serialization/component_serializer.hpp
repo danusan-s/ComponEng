@@ -7,10 +7,13 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace componeng::serialization {
 
@@ -91,6 +94,8 @@ void serialize_field(nlohmann::json &j, const char *name, const T &obj,
     j[name] = val;
   } else if constexpr (std::is_same_v<MT, core::Name>) {
     j[name] = val.c_str();
+  } else if constexpr (is_vec2<MT>::value) {
+    j[name] = {val.x, val.y};
   } else if constexpr (is_vec3<MT>::value) {
     j[name] = {val.x, val.y, val.z};
   } else if constexpr (is_vec4<MT>::value) {
@@ -123,6 +128,11 @@ void deserialize_field(const nlohmann::json &j, const char *name, T &obj,
   } else if constexpr (std::is_same_v<MT, core::Name>) {
     std::string defaultStr(val.c_str());
     val = core::Name(j.value(name, defaultStr).c_str());
+  } else if constexpr (is_vec2<MT>::value) {
+    if (j.contains(name) && j[name].is_array() && j[name].size() == 2) {
+      val.x = j[name][0];
+      val.y = j[name][1];
+    }
   } else if constexpr (is_vec3<MT>::value) {
     if (j.contains(name) && j[name].is_array() && j[name].size() == 3) {
       val.x = j[name][0];
@@ -153,7 +163,95 @@ void deserialize_field(const nlohmann::json &j, const char *name, T &obj,
   }
 }
 
-// --- Macro infrastructure (3 macros total) ---
+// --- Field metadata for generic editor panels ---
+// SERIALIZABLE_COMPONENT generates one FieldInfo per serialized field from the
+// same pointer-to-member the serializer uses, so the inspector never keeps a
+// second copy of the component layout.
+
+enum class FieldKind {
+  Bool,
+  Int,
+  Float,
+  String,
+  Name,
+  Vec2,
+  Vec3,
+  Vec4,
+  Mat4,
+  Enum,
+  EntityRef,
+  Nested
+};
+
+struct FieldInfo {
+  const char *name = nullptr;
+  FieldKind kind = FieldKind::Nested;
+  std::function<nlohmann::json(const void *)> get;
+  std::function<void(void *, const nlohmann::json &)> set;
+};
+
+/** Just the name and kind, for panels that already have the values as JSON. */
+struct InspectField {
+  const char *name = nullptr;
+  FieldKind kind = FieldKind::Nested;
+};
+
+template <typename M> constexpr FieldKind fieldKindOf() {
+  using T = std::decay_t<M>;
+  if constexpr (std::is_same_v<T, bool>)
+    return FieldKind::Bool;
+  else if constexpr (std::is_same_v<T, int>)
+    return FieldKind::Int;
+  else if constexpr (std::is_same_v<T, float>)
+    return FieldKind::Float;
+  else if constexpr (std::is_same_v<T, std::string>)
+    return FieldKind::String;
+  else if constexpr (std::is_same_v<T, core::Name>)
+    return FieldKind::Name;
+  else if constexpr (is_vec2<T>::value)
+    return FieldKind::Vec2;
+  else if constexpr (is_vec3<T>::value)
+    return FieldKind::Vec3;
+  else if constexpr (is_vec4<T>::value)
+    return FieldKind::Vec4;
+  else if constexpr (is_mat4<T>::value)
+    return FieldKind::Mat4;
+  else if constexpr (std::is_enum_v<T>)
+    return FieldKind::Enum;
+  else if constexpr (std::is_same_v<T, ecs::EntityID>)
+    return FieldKind::EntityRef;
+  else
+    return FieldKind::Nested;
+}
+
+template <typename T, typename M>
+FieldInfo makeFieldInfo(const char *name, M T::*member) {
+  return FieldInfo{
+      name, fieldKindOf<M>(),
+      [member](const void *ptr) {
+        nlohmann::json j;
+        serialize_field(j, "value", *static_cast<const T *>(ptr), member);
+        return j.at("value");
+      },
+      [member](void *ptr, const nlohmann::json &value) {
+        nlohmann::json j;
+        j["value"] = value;
+        deserialize_field(j, "value", *static_cast<T *>(ptr), member);
+      }};
+}
+
+/** True only for a type with a real SERIALIZABLE_COMPONENT specialization.
+ *  The primary ComponentSerializer template deliberately has no
+ *  serializationAvailable member, so this is an explicit opt-in. */
+template <typename T, typename = void>
+struct has_serialization : std::false_type {};
+
+template <typename T>
+struct has_serialization<
+    T, std::void_t<decltype(ComponentSerializer<T>::serializationAvailable)>>
+    : std::bool_constant<ComponentSerializer<T>::serializationAvailable> {};
+
+// --- Macro infrastructure (4 macros total) ---
 // Each component defines a field list macro:
 //   #define MY_COMP_FIELDS(F, ctx)  F(field1, ctx)  F(field2, ctx) ...
 // Then: SERIALIZABLE_COMPONENT(MyComp, MY_COMP_FIELDS)
@@ -167,8 +265,20 @@ void deserialize_field(const nlohmann::json &j, const char *name, T &obj,
   ::componeng::serialization::deserialize_field(                               \
       j, #name, ctx, &std::decay_t<decltype(ctx)>::name);
 
+// Only decltype(ctx) is used, so declval is never actually evaluated.
+#define INSPECT_FIELD(name, ctx)                                               \
+  ::componeng::serialization::makeFieldInfo(                                   \
+      #name, &std::remove_reference_t<decltype(ctx)>::name),
+
 #define SERIALIZABLE_COMPONENT(Type, Fields)                                   \
   template <> struct ComponentSerializer<Type> {                               \
+    static constexpr bool serializationAvailable = true;                       \
+    static const std::vector<::componeng::serialization::FieldInfo> &          \
+    fields() {                                                                 \
+      static const std::vector<::componeng::serialization::FieldInfo> result = \
+          {Fields(INSPECT_FIELD, std::declval<Type &>())};                     \
+      return result;                                                           \
+    }                                                                          \
     static nlohmann::json serialize(const Type &component) {                   \
       nlohmann::json j;                                                        \
       Fields(SERIALIZE_FIELD, component) return j;                             \

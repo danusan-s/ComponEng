@@ -3,8 +3,12 @@
 #include "componeng/ecs/world.hpp"
 #include "componeng/input/input_state.hpp"
 #include "componeng/input/raw_input_state.hpp"
+#include "componeng/ui/editor_layout.hpp"
 #include "componeng/utils/logger.hpp"
 #include <GLFW/glfw3.h>
+
+#include <algorithm>
+#include <cmath>
 
 namespace componeng::window {
 
@@ -201,6 +205,35 @@ bool Window::isFocused() const {
 }
 
 void Window::setViewport(int w, int h) {
+  if (!m_renderDevice || w <= 0 || h <= 0)
+    return;
+
+  if (m_editorViewport) {
+    // EditorLayout is expressed in window coordinates, the same space ImGui
+    // uses. Scale it to framebuffer pixels for the render device (HiDPI).
+    int windowWidth = 0;
+    int windowHeight = 0;
+    if (m_handle)
+      glfwGetWindowSize(m_handle, &windowWidth, &windowHeight);
+    if (windowWidth <= 0 || windowHeight <= 0) {
+      windowWidth = w;
+      windowHeight = h;
+    }
+    const ui::LayoutRect view =
+        ui::EditorLayout::viewport(windowWidth, windowHeight);
+    const float scaleX = static_cast<float>(w) / windowWidth;
+    const float scaleY = static_cast<float>(h) / windowHeight;
+    const int glTop = windowHeight - (view.y + view.height);
+    // setWindowViewport takes GL's bottom-left origin; the Vulkan backend
+    // converts for itself.
+    m_renderDevice->setWindowViewport(
+        static_cast<int>(std::lround(view.x * scaleX)),
+        static_cast<int>(std::lround(glTop * scaleY)),
+        std::max(1, static_cast<int>(std::lround(view.width * scaleX))),
+        std::max(1, static_cast<int>(std::lround(view.height * scaleY))));
+    return;
+  }
+
   float targetAspectRatio = 16.0f / 9.0f;
   float currentAspectRatio = static_cast<float>(w) / h;
 
@@ -214,6 +247,16 @@ void Window::setViewport(int w, int h) {
   int newHeight = static_cast<int>(w / targetAspectRatio);
   int yOffset = (h - newHeight) / 2;
   m_renderDevice->setWindowViewport(0, yOffset, w, newHeight);
+}
+
+void Window::setEditorViewport(bool enabled) {
+  m_editorViewport = enabled;
+  if (!m_handle)
+    return;
+  int width = 0;
+  int height = 0;
+  glfwGetFramebufferSize(m_handle, &width, &height);
+  setViewport(width, height);
 }
 
 void Window::shutdown() {

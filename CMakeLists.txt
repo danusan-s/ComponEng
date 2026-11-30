@@ -84,7 +84,7 @@ add_library(ComponEng STATIC ${ENGINE_SOURCES})
 # PUBLIC so games that include debug_ui.hpp / profiling.hpp see the same
 # settings the library was built with.
 if (NOT COMPONENG_DEBUG_UI)
-  message(STATUS "Debug panels disabled (COMPONENG_DEBUG_UI=OFF): FPS window only")
+  message(STATUS "Debug panels disabled (COMPONENG_DEBUG_UI=OFF): Debug Info window with FPS only")
   target_compile_definitions(ComponEng PUBLIC COMPONENG_DISABLE_DEBUG_UI)
 endif()
 if (NOT COMPONENG_PROFILING)
@@ -141,8 +141,14 @@ target_link_libraries(ComponEng
 )
 
 add_library(ComponEd STATIC
+    src/componeng/editor/console_panel_system.cpp
+    src/componeng/editor/editor_menu_bar_system.cpp
     src/componeng/editor/editor_plugin.cpp
+    src/componeng/editor/editor_scene_state.cpp
+    src/componeng/editor/editor_scene_system.cpp
     src/componeng/editor/editor_camera_system.cpp
+    src/componeng/editor/entity_panel_system.cpp
+    src/componeng/editor/inspector_system.cpp
 )
 
 target_include_directories(ComponEd
@@ -259,6 +265,7 @@ set(TEST_SOURCES
     tests/test_procedural_instances.cpp
     tests/test_material_bindings.cpp
     tests/test_utils.cpp
+    tests/test_editor_layout.cpp
     tests/test_world.cpp
     tests/test_audio.cpp
     tests/test_plugins.cpp

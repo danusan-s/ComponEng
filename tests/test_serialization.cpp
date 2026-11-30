@@ -1,12 +1,14 @@
 #include "componeng/audio/audio_component.hpp"
+#include "componeng/camera/main_camera.hpp"
 #include "componeng/core/transform_component.hpp"
 #include "componeng/ecs/archetype/archetype.hpp"
 #include "componeng/ecs/component_registry.hpp"
 #include "componeng/ecs/entity.hpp"
-#include "componeng/serialization/scene_serializer.hpp"
 #include "componeng/ecs/world.hpp"
+#include "componeng/physics/collider_component.hpp"
 #include "componeng/renderer/component/material_component.hpp"
 #include "componeng/renderer/component/mesh_component.hpp"
+#include "componeng/serialization/scene_serializer.hpp"
 #include "gtest/gtest.h"
 
 #include <cstdio>
@@ -34,6 +36,13 @@ SERIALIZABLE_COMPONENT(ReferenceComponent, REFERENCE_COMPONENT_FIELDS)
 #undef REFERENCE_COMPONENT_FIELDS
 
 } // namespace componeng::serialization
+
+namespace {
+struct UnserializedProbe {
+  static constexpr const char *component_name = "UnserializedProbe";
+  int value = 0;
+};
+} // namespace
 
 template <typename T> ComponentID reg(ComponentRegistry &r) {
   return r.registerComponent<T>();
@@ -229,9 +238,8 @@ TEST(SerializationTest, SceneRoundTripPreservesTransformAndColor) {
   ASSERT_TRUE(SceneSerializer::load(*world, path));
 
   int count = 0;
-  world->query()
-      .with<TransformComponent, MeshComponent, ColorComponent>()
-      .each([&](auto item) {
+  world->query().with<TransformComponent, MeshComponent, ColorComponent>().each(
+      [&](auto item) {
         const auto &t = componeng::ecs::get<TransformComponent>(item);
         const auto &m = componeng::ecs::get<MeshComponent>(item);
         const auto &c = componeng::ecs::get<ColorComponent>(item);
@@ -252,6 +260,43 @@ TEST(SerializationTest, SceneRoundTripPreservesTransformAndColor) {
 TEST(SerializationTest, LoadReportsFailureForMissingFile) {
   auto world = makeSceneWorld();
   EXPECT_FALSE(SceneSerializer::load(*world, "no_such_scene_file.json"));
+}
+
+TEST(SerializationTest, ClearSceneResetsEntitiesCameraAndTime) {
+  auto world = makeSceneWorld();
+  const EntityID entity = world->createEntity();
+  world->addComponents(entity, TransformComponent{},
+                       MeshComponent{.meshName = "cube"});
+  world->setResource<componeng::camera::MainCamera>({.entity = entity});
+  world->time = 12.5;
+  world->simulationTime = 3.25;
+
+  SceneSerializer::clearScene(*world);
+
+  int count = 0;
+  world->query().with<TransformComponent>().each([&](auto) { ++count; });
+  EXPECT_EQ(count, 0);
+  EXPECT_EQ(world->getResource<componeng::camera::MainCamera>().entity,
+            INVALID_ENTITY);
+  EXPECT_DOUBLE_EQ(world->time, 0.0);
+  EXPECT_DOUBLE_EQ(world->simulationTime, 0.0);
+}
+
+TEST(SerializationTest, ValidateRejectsMalformedSceneBeforeClearing) {
+  const std::string path = "test_scene_validate.json";
+  {
+    std::ofstream file(path);
+    file << "{ not json";
+  }
+  EXPECT_FALSE(SceneSerializer::validate(path));
+
+  auto world = makeSceneWorld();
+  const EntityID entity = world->createEntity();
+  world->addComponent(entity, TransformComponent{});
+  ASSERT_TRUE(SceneSerializer::save(*world, path));
+  EXPECT_TRUE(SceneSerializer::validate(path));
+
+  std::remove(path.c_str());
 }
 
 TEST(SerializationTest, SceneUsesLocalEntityIDsForReferences) {
@@ -280,9 +325,8 @@ TEST(SerializationTest, SceneUsesLocalEntityIDsForReferences) {
 
   EntityID foundSource = INVALID_ENTITY;
   EntityID foundTarget = INVALID_ENTITY;
-  world.query()
-      .with<ReferenceComponent>()
-      .eachWithEntity([&](EntityID entity, auto item) {
+  world.query().with<ReferenceComponent>().eachWithEntity(
+      [&](EntityID entity, auto item) {
         const auto &reference = componeng::ecs::get<ReferenceComponent>(item);
         if (reference.target == INVALID_ENTITY) {
           foundTarget = entity;
@@ -297,4 +341,85 @@ TEST(SerializationTest, SceneUsesLocalEntityIDsForReferences) {
             foundTarget);
 
   std::remove(path.c_str());
+}
+
+TEST(SerializationTest, GeneratedFieldMetadataMatchesSerializedFields) {
+  const auto &fields = ComponentSerializer<TransformComponent>::fields();
+  ASSERT_EQ(fields.size(), 3u);
+  EXPECT_STREQ(fields[0].name, "position");
+  EXPECT_EQ(fields[0].kind, FieldKind::Vec3);
+  EXPECT_STREQ(fields[1].name, "rotation");
+  EXPECT_STREQ(fields[2].name, "scale");
+
+  EXPECT_TRUE(has_serialization<TransformComponent>::value);
+  EXPECT_FALSE(has_serialization<UnserializedProbe>::value);
+}
+
+TEST(SerializationTest, InspectEntityReportsGeneratedFieldsAndValues) {
+  World world;
+  world.registerComponents<TransformComponent, MeshComponent>();
+  EntityID entity = world.createEntity();
+  world.addComponents(entity,
+                      TransformComponent{.position = Vec3(1.0f, 2.0f, 3.0f)},
+                      MeshComponent{.meshName = "cube"});
+
+  const auto inspected = SceneSerializer::inspectEntity(world, entity);
+  ASSERT_EQ(inspected.size(), 2u);
+  const auto &transform = inspected[0];
+  ASSERT_STREQ(transform.name, "TransformComponent");
+  ASSERT_TRUE(transform.serializable);
+  ASSERT_EQ(transform.fields.size(), 3u);
+  EXPECT_STREQ(transform.fields[0].name, "position");
+  EXPECT_EQ(transform.values.at("position").size(), 3u);
+  EXPECT_FLOAT_EQ(transform.values.at("position").at(0).get<float>(), 1.0f);
+}
+
+TEST(SerializationTest, SetFieldLeavesRuntimeOnlyFieldsAlone) {
+  World world;
+  world.registerComponents<TransformComponent, MeshComponent>();
+  EntityID entity = world.createEntity();
+  world.addComponents(entity, TransformComponent{},
+                      MeshComponent{.meshName = "cube",
+                                    .meshID = 17,
+                                    .visible = false,
+                                    .culled = true,
+                                    .fade = 0.25f});
+
+  ASSERT_TRUE(SceneSerializer::setField(world, entity, "MeshComponent",
+                                        "meshName", "sphere"));
+  const auto &mesh = world.readComponent<MeshComponent>(entity);
+  EXPECT_EQ(mesh.meshName, "sphere");
+  EXPECT_EQ(mesh.meshID, 17u);
+  EXPECT_FALSE(mesh.visible);
+  EXPECT_TRUE(mesh.culled);
+  EXPECT_FLOAT_EQ(mesh.fade, 0.25f);
+
+  ASSERT_TRUE(
+      SceneSerializer::setField(world, entity, "TransformComponent", "position",
+                                nlohmann::json::array({1.0f, 2.0f, 3.0f})));
+  EXPECT_EQ(world.readComponent<TransformComponent>(entity).position,
+            Vec3(1.0f, 2.0f, 3.0f));
+}
+
+TEST(SerializationTest, SetFieldEditsNestedSerializedFieldOnly) {
+  World world;
+  world.registerComponents<componeng::physics::ColliderComponent>();
+  EntityID entity = world.createEntity();
+  componeng::physics::ColliderComponent collider;
+  collider.type = componeng::physics::ColliderType::Sphere;
+  collider.transform.position = Vec3(1.0f, 2.0f, 3.0f);
+  collider.isTrigger = true;
+  world.addComponent(entity, collider);
+
+  ASSERT_TRUE(
+      SceneSerializer::setField(world, entity, "ColliderComponent", "transform",
+                                nlohmann::json{{"position", {4.0f, 5.0f, 6.0f}},
+                                               {"rotation", {0.0f, 0.0f, 0.0f}},
+                                               {"scale", {1.0f, 1.0f, 1.0f}}}));
+
+  const auto &stored =
+      world.readComponent<componeng::physics::ColliderComponent>(entity);
+  EXPECT_EQ(stored.transform.position, Vec3(4.0f, 5.0f, 6.0f));
+  EXPECT_EQ(stored.type, componeng::physics::ColliderType::Sphere);
+  EXPECT_TRUE(stored.isTrigger);
 }

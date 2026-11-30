@@ -4,12 +4,12 @@
 #include "componeng/core/default_plugins.hpp"
 #include "componeng/core/engine.hpp"
 #include "componeng/core/transform_component.hpp"
-#include "componeng/serialization/scene_serializer.hpp"
 #include "componeng/ecs/world.hpp"
 #include "componeng/physics/collider_component.hpp"
 #include "componeng/physics/rigidbody_component.hpp"
 #include "componeng/renderer/component/material_component.hpp"
 #include "componeng/renderer/component/mesh_component.hpp"
+#include "componeng/serialization/scene_serializer.hpp"
 #include "componeng/utils/utils.hpp"
 #include "orbiting_sound.hpp"
 #include "player_controller.hpp"
@@ -214,13 +214,14 @@ public:
         world.getComponent<TransformComponent>(cameraEntity);
     playerPos.position = Vec3(-1.5 * positionRange, -0.5 * positionRange, 0.0f);
     playerPos.rotation = Vec3(0.0f, 0.0f, 0.0f);
-  }
 
-  void cleanup(World &world) override {
     if (saveToFile) {
       componeng::serialization::SceneSerializer::save(
           world, Utils::getAssetPath("assets/scenes/test_scene.json"));
     }
+  }
+
+  void cleanup(World &world) override {
   }
 };
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "componeng/core/types.hpp"
+#include "componeng/serialization/component_serializer.hpp"
 
 namespace componeng::renderer {
 
@@ -30,3 +31,17 @@ struct SkyboxComponent {
 };
 
 } // namespace componeng::renderer
+
+namespace componeng::serialization {
+
+#define SKYBOX_COMPONENT_FIELDS(F, ctx)                                        \
+  F(shaderName, ctx)                                                           \
+  F(color, ctx)                                                                \
+  F(horizonColor, ctx)                                                         \
+  F(horizonFromFog, ctx)
+
+SERIALIZABLE_COMPONENT(renderer::SkyboxComponent, SKYBOX_COMPONENT_FIELDS)
+
+#undef SKYBOX_COMPONENT_FIELDS
+
+} // namespace componeng::serialization

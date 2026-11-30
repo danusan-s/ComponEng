@@ -74,6 +74,14 @@ struct ComponentInfo {
    * member would turn this into a double-free.
    */
   void (*deleter)(void *) = nullptr;
+
+  /** True when a real SERIALIZABLE_COMPONENT specialization exists. Editor
+   *  panels use this instead of treating a null serializer as "no fields"
+   *  after a failed fallback. */
+  bool serializationAvailable = false;
+
+  /** Generated from the same field list as serialize()/deserialize(). */
+  const std::vector<serialization::FieldInfo> *fields = nullptr;
 };
 
 /**
@@ -142,9 +150,12 @@ public:
         static_cast<T *>(ptr)->~T();
       };
     }
-    // Store serializer and deserializer if specialization exists for this type.
-    if constexpr (std::is_base_of_v<serialization::ComponentSerializer<T>,
-                                    serialization::ComponentSerializer<T>>) {
+    // Store serializer, deserializer and field metadata only for types that
+    // opted in with SERIALIZABLE_COMPONENT.
+    if constexpr (serialization::has_serialization<T>::value) {
+      m_componentInfos[id].serializationAvailable = true;
+      m_componentInfos[id].fields =
+          &serialization::ComponentSerializer<T>::fields();
       m_componentInfos[id].serializer =
           [](const void *componentPtr) -> nlohmann::json {
         const T &component = *static_cast<const T *>(componentPtr);

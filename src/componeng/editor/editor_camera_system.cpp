@@ -2,10 +2,10 @@
 
 #include "componeng/camera/camera_math.hpp"
 #include "componeng/camera/main_camera.hpp"
-#include "componeng/ui/debug_ui.hpp"
 #include "componeng/core/transform_component.hpp"
 #include "componeng/ecs/world.hpp"
 #include "componeng/input/input_state.hpp"
+#include "componeng/ui/debug_ui.hpp"
 #include "componeng/window/window.hpp"
 
 #include <GLFW/glfw3.h>
@@ -109,11 +109,12 @@ void EditorCameraSystem::onUpdate(const componeng::ecs::SystemState &state) {
       transform.position.y -= step;
   }
 
-  if (componeng::ui::DebugUI::beginTab("View")) {
+  if (componeng::ui::DebugUI::beginWindow(
+          "View", componeng::ui::PanelSlot::LeftBottom)) {
     componeng::ui::DebugUI::addSlider("Fly speed", &m_speed, kMinSpeed,
-                                        kMaxSpeed);
+                                      kMaxSpeed);
   }
-  componeng::ui::DebugUI::endTab();
+  componeng::ui::DebugUI::endWindow();
 }
 
 void EditorCameraSystem::onDestroy(const componeng::ecs::SystemState &state) {

@@ -4,9 +4,12 @@
 #include "componeng/ecs/world.hpp"
 #include "componeng/utils/logger.hpp"
 
+#include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <fstream>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace componeng::serialization {
@@ -17,7 +20,35 @@ thread_local const std::unordered_map<ecs::EntityID, EntityLocalID>
 thread_local const std::unordered_map<EntityLocalID, ecs::EntityID>
     *t_localToRuntime = nullptr;
 
-}
+struct EntityRefSaveScope {
+  explicit EntityRefSaveScope(
+      const std::unordered_map<ecs::EntityID, EntityLocalID> &map) {
+    beginEntityReferenceSave(map);
+  }
+  ~EntityRefSaveScope() {
+    endEntityReferenceSave();
+  }
+  EntityRefSaveScope(const EntityRefSaveScope &) = delete;
+  EntityRefSaveScope &operator=(const EntityRefSaveScope &) = delete;
+  EntityRefSaveScope(EntityRefSaveScope &&) = delete;
+  EntityRefSaveScope &operator=(EntityRefSaveScope &&) = delete;
+};
+
+struct EntityRefLoadScope {
+  explicit EntityRefLoadScope(
+      const std::unordered_map<EntityLocalID, ecs::EntityID> &map) {
+    beginEntityReferenceLoad(map);
+  }
+  ~EntityRefLoadScope() {
+    endEntityReferenceLoad();
+  }
+  EntityRefLoadScope(const EntityRefLoadScope &) = delete;
+  EntityRefLoadScope &operator=(const EntityRefLoadScope &) = delete;
+  EntityRefLoadScope(EntityRefLoadScope &&) = delete;
+  EntityRefLoadScope &operator=(EntityRefLoadScope &&) = delete;
+};
+
+} // namespace
 
 void beginEntityReferenceSave(
     const std::unordered_map<ecs::EntityID, EntityLocalID> &runtimeToLocal) {
@@ -33,7 +64,8 @@ EntityLocalID serializeEntityReference(ecs::EntityID entity) {
     return 0;
   }
   if (!t_runtimeToLocal) {
-    throw std::runtime_error("Entity reference serialized outside a scene save");
+    throw std::runtime_error(
+        "Entity reference serialized outside a scene save");
   }
   auto it = t_runtimeToLocal->find(entity);
   if (it == t_runtimeToLocal->end()) {
@@ -58,7 +90,8 @@ ecs::EntityID deserializeEntityReference(const nlohmann::json &json) {
       return ecs::INVALID_ENTITY;
     }
     if (!t_localToRuntime) {
-      throw std::runtime_error("Entity reference deserialized outside a scene load");
+      throw std::runtime_error(
+          "Entity reference deserialized outside a scene load");
     }
     auto it = t_localToRuntime->find(localID);
     if (it == t_localToRuntime->end()) {
@@ -79,6 +112,42 @@ ecs::EntityID deserializeEntityReference(const nlohmann::json &json) {
     }
   }
   throw std::runtime_error("Invalid local entity reference");
+}
+
+bool SceneSerializer::validate(const std::string &filename) {
+  std::ifstream file(filename);
+  if (!file) {
+    return false;
+  }
+  try {
+    nlohmann::json data;
+    file >> data;
+    return data.is_object() && data.contains("entities") &&
+           data["entities"].is_array();
+  } catch (const std::exception &) {
+    return false;
+  }
+}
+
+void SceneSerializer::clearScene(ecs::World &world) {
+  // Snapshot first: destroyEntity() changes the free-ID queue while we walk it.
+  std::vector<ecs::EntityID> alive;
+  alive.reserve(world.m_entityManager.getLivingEntityCount());
+  world.m_entityManager.forEachAlive(
+      [&](ecs::EntityID entity) { alive.push_back(entity); });
+
+  for (const ecs::EntityID entity : alive) {
+    world.destroyEntity(entity);
+  }
+
+  // The destroy pass fills the write buffer; clear both so no system sees
+  // destroy events for entities that are already gone.
+  world.m_eventBus.clear();
+  world.time = 0.0;
+  world.simulationTime = 0.0;
+  if (world.hasResource<camera::MainCamera>()) {
+    world.getResource<camera::MainCamera>() = camera::MainCamera{};
+  }
 }
 
 bool SceneSerializer::save(ecs::World &world, const std::string &filename) {
@@ -212,8 +281,8 @@ bool SceneSerializer::load(ecs::World &world, const std::string &filename) {
   }
 
   beginEntityReferenceLoad(localToRuntime);
-  for (std::size_t entityIndex = 0;
-       entityIndex < sceneJson["entities"].size(); ++entityIndex) {
+  for (std::size_t entityIndex = 0; entityIndex < sceneJson["entities"].size();
+       ++entityIndex) {
     if (entityIndex >= loadedRuntimeEntities.size()) {
       continue;
     }
@@ -303,6 +372,122 @@ bool SceneSerializer::load(ecs::World &world, const std::string &filename) {
   }
 
   LOG_INFO("Scene loaded from %s", filename.c_str());
+  return true;
+}
+
+/** Inspector snapshots use the runtime IDs as their local IDs, so an entity
+ *  reference in any component resolves without a scene-level ID mapping. */
+void SceneSerializer::collectIdentityReferences(
+    ecs::World &world,
+    std::unordered_map<ecs::EntityID, EntityLocalID> &toLocal,
+    std::unordered_map<EntityLocalID, ecs::EntityID> &toRuntime) {
+  auto &archetypes = world.m_archetypeManager.getArchetypes();
+  for (auto &archetype : archetypes) {
+    for (std::size_t i = 0; i < archetype.getEntityCount(); ++i) {
+      const ecs::EntityID entity = archetype.getEntityForRow(i);
+      toLocal[entity] = entity;
+      toRuntime[entity] = entity;
+    }
+  }
+}
+
+std::vector<InspectedComponent>
+SceneSerializer::inspectEntity(ecs::World &world, ecs::EntityID entity) {
+  std::vector<InspectedComponent> result;
+  if (entity == ecs::INVALID_ENTITY)
+    return result;
+
+  const ecs::EntityRecord record = world.m_entityManager.getRecord(entity);
+  if (record.generation % 2 == 0)
+    return result; // Destroyed ID: its generation has been closed.
+  ecs::Archetype *archetype = world.archetypeOf(record);
+  if (!archetype)
+    return result;
+
+  std::unordered_map<ecs::EntityID, EntityLocalID> toLocal;
+  std::unordered_map<EntityLocalID, ecs::EntityID> toRuntime;
+  collectIdentityReferences(world, toLocal, toRuntime);
+  EntityRefSaveScope scope(toLocal);
+
+  for (ecs::ComponentID c = 0; c < ecs::MAX_COMPONENTS; ++c) {
+    if (!archetype->m_signature.test(c))
+      continue;
+
+    const ecs::ComponentInfo &info =
+        world.m_componentRegistry.getComponentInfo(c);
+    InspectedComponent item;
+    item.name = info.name;
+    item.serializable =
+        info.serializationAvailable && info.serializer != nullptr;
+    if (info.fields) {
+      item.fields.reserve(info.fields->size());
+      for (const FieldInfo &field : *info.fields) {
+        item.fields.push_back({field.name, field.kind});
+      }
+    }
+    if (item.serializable) {
+      const void *ptr = archetype->readColumn(c).at(record.row);
+      try {
+        item.values = info.serializer(ptr);
+      } catch (...) {
+        item.serializable = false;
+        item.values = nullptr;
+      }
+    }
+    result.push_back(std::move(item));
+  }
+  return result;
+}
+
+bool SceneSerializer::setField(ecs::World &world, ecs::EntityID entity,
+                               const std::string &componentName,
+                               const std::string &fieldName,
+                               const nlohmann::json &value) {
+  if (entity == ecs::INVALID_ENTITY)
+    return false;
+
+  const ecs::EntityRecord record = world.m_entityManager.getRecord(entity);
+  if (record.generation % 2 == 0)
+    return false;
+  ecs::Archetype *archetype = world.archetypeOf(record);
+  if (!archetype)
+    return false;
+
+  ecs::ComponentID componentID;
+  try {
+    componentID = world.m_componentRegistry.getComponentIDByName(componentName);
+  } catch (...) {
+    return false;
+  }
+  if (!archetype->m_signature.test(componentID))
+    return false;
+
+  const ecs::ComponentInfo &info =
+      world.m_componentRegistry.getComponentInfo(componentID);
+  if (!info.serializationAvailable || !info.fields)
+    return false;
+
+  const FieldInfo *field = nullptr;
+  for (const FieldInfo &candidate : *info.fields) {
+    if (fieldName == candidate.name) {
+      field = &candidate;
+      break;
+    }
+  }
+  if (!field || !field->set)
+    return false;
+
+  std::unordered_map<ecs::EntityID, EntityLocalID> toLocal;
+  std::unordered_map<EntityLocalID, ecs::EntityID> toRuntime;
+  collectIdentityReferences(world, toLocal, toRuntime);
+  EntityRefLoadScope scope(toRuntime);
+  try {
+    ecs::ComponentColumn &column = archetype->writeColumn(componentID);
+    field->set(column.at(record.row), value);
+    column.bumpRow(record.row);
+  } catch (...) {
+    return false;
+  }
   return true;
 }
 

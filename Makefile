@@ -4,6 +4,9 @@ CMAKE := cmake
 CTEST := ctest
 
 BUILD_TYPE ?= Release
+# ON enables the profiling panes via CMake's COMPONENG_PROFILING option.
+PROFILING ?= OFF
+CMAKE_PROFILING_FLAG := -DCOMPONENG_PROFILING=$(PROFILING)
 
 # ===== Default =====
 .PHONY: all
@@ -20,7 +23,8 @@ clean:
 build:
 	@mkdir -p $(BUILD_DIR)
 	@cd $(BUILD_DIR) && $(CMAKE) .. \
-		-DCMAKE_BUILD_TYPE=$(BUILD_TYPE)
+		-DCMAKE_BUILD_TYPE=$(BUILD_TYPE) \
+		$(CMAKE_PROFILING_FLAG)
 	@$(CMAKE) --build $(BUILD_DIR) -j
 
 # ===== Build (Debug release) =====
@@ -28,7 +32,8 @@ build:
 debug:
 	@mkdir -p $(BUILD_DIR)
 	@cd $(BUILD_DIR) && $(CMAKE) .. \
-		-DCMAKE_BUILD_TYPE=RelWithDebInfo
+		-DCMAKE_BUILD_TYPE=RelWithDebInfo \
+		$(CMAKE_PROFILING_FLAG)
 	@$(CMAKE) --build $(BUILD_DIR) -j
 
 # ===== Rebuild (clean + build) =====

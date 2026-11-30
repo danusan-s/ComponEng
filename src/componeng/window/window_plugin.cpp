@@ -1,9 +1,9 @@
 #include "componeng/window/window_plugin.hpp"
 
-#include "componeng/ui/debug_ui.hpp"
 #include "componeng/core/engine.hpp"
 #include "componeng/core/profiling.hpp"
 #include "componeng/renderer/asset_manager.hpp"
+#include "componeng/ui/debug_ui.hpp"
 #include "componeng/window/window.hpp"
 #ifdef COMPONENG_VULKAN
 #include "componeng/renderer/backend/vulkan/vk_device.hpp"
@@ -12,8 +12,8 @@
 #endif
 #include "componeng/resources/render_settings.hpp"
 #include "componeng/resources/render_stats.hpp"
-#include "componeng/utils/logger.hpp"
 #include "componeng/ui/frame_timings.hpp"
+#include "componeng/utils/logger.hpp"
 
 #include <GLFW/glfw3.h>
 
@@ -23,13 +23,13 @@
 namespace componeng::window {
 namespace {
 
-// The "Render Options" tab contains renderer settings. They are plain fields
-// read every frame, so a click takes effect on the next one.
-void showSettingsTab(ecs::World &world) {
+// The "Render Options" window contains renderer settings. They are plain
+// fields read every frame, so a click takes effect on the next one.
+void showSettingsWindow(ecs::World &world) {
   if (!world.hasResource<resources::RenderSettings>()) {
     return;
   }
-  if (ui::DebugUI::beginTab("Render Options")) {
+  if (ui::DebugUI::beginWindow("Render Options", ui::PanelSlot::RightBottom)) {
     auto &settings = world.getResource<resources::RenderSettings>();
     bool fxaa = settings.antiAliasing == resources::AntiAliasing::Fxaa;
     if (ui::DebugUI::addCheckbox("FXAA", &fxaa)) {
@@ -44,9 +44,9 @@ void showSettingsTab(ecs::World &world) {
     settings.renderScale = std::round(scale * 20.0f) / 20.0f;
     ui::DebugUI::addCheckbox("LOD dithering", &settings.lodDither);
     ui::DebugUI::addSlider("LOD fade (s)", &settings.lodFadeSeconds, 0.0f,
-                             2.0f);
+                           2.0f);
   }
-  ui::DebugUI::endTab();
+  ui::DebugUI::endWindow();
 }
 
 void windowedLoop(core::Engine &engine) {
@@ -94,10 +94,10 @@ void windowedLoop(core::Engine &engine) {
       device.beginGpuTimer();
     engine.update(deltaTime);
     ui::DebugUI::showFps(static_cast<float>(1.0 / deltaTime),
-                           static_cast<float>(avgFPS));
+                         static_cast<float>(avgFPS));
     if constexpr (core::Profiling::kEnabled)
       timings.show();
-    showSettingsTab(world);
+    showSettingsWindow(world);
     ui::DebugUI::endFrame(world);
     if constexpr (core::Profiling::kEnabled)
       device.endGpuTimer();

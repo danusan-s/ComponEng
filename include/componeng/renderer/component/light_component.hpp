@@ -1,6 +1,7 @@
 #pragma once
 
 #include "componeng/core/types.hpp"
+#include "componeng/serialization/component_serializer.hpp"
 
 namespace componeng::renderer {
 
@@ -21,3 +22,16 @@ struct PointLightComponent {
 };
 
 } // namespace componeng::renderer
+
+namespace componeng::serialization {
+
+#define DIRECTIONAL_LIGHT_COMPONENT_FIELDS(F, ctx)                             \
+  F(direction, ctx)                                                            \
+  F(color, ctx)
+
+SERIALIZABLE_COMPONENT(renderer::DirectionalLightComponent,
+                       DIRECTIONAL_LIGHT_COMPONENT_FIELDS)
+
+#undef DIRECTIONAL_LIGHT_COMPONENT_FIELDS
+
+} // namespace componeng::serialization

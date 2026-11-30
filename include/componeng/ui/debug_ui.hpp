@@ -2,8 +2,10 @@
 
 #include "componeng/core/profiling.hpp"
 #include "componeng/core/types.hpp"
+#include "componeng/ui/editor_layout.hpp"
 
 #include <string>
+#include <vector>
 
 namespace componeng::ecs {
 class World;
@@ -22,11 +24,20 @@ namespace detail {
 // Call them through DebugUI or ProfilerUI, which compile the call away.
 void addText(const std::string &label, const std::string &value);
 bool addButton(const std::string &label);
+bool addSelectable(const std::string &label, bool selected);
+bool addListBox(const std::string &label, const std::vector<std::string> &items,
+                int *currentItem, int heightInItems = 8);
 void addValue(const std::string &label, float v);
 void addVec3(const std::string &label, const core::Vec3 &v);
+bool addDragFloat(const std::string &label, float *v);
+bool addDragInt(const std::string &label, int *v);
+bool addDragFloats(const std::string &label, float *v, int count);
+bool addTextField(const std::string &label, std::string *value);
 bool addSection(const std::string &label);
 bool beginTab(const std::string &label);
 void endTab();
+bool beginWindow(const std::string &title, PanelSlot slot);
+void endWindow();
 void addSlider(const std::string &label, float *v, float min, float max);
 bool addCheckbox(const std::string &label, bool *v);
 } // namespace detail
@@ -36,12 +47,12 @@ bool addCheckbox(const std::string &label, bool *v);
  * an empty inline, so call sites cost nothing (no string is built, no call is
  * made) and nothing is drawn.
  *
- * Everything lands in the default "Debug Info" window, above its tab bar.
- * beginTab()/endTab() wrap a group of add* calls in a tab of that window's tab
- * bar, so the timing views sit side by side instead of stacking in one tall
- * list. (With the debug panels off there is no "Debug Info"; the first tab
- * opens a "Profiling" window to hold the bar.) Add the plain lines before the
- * first tab: anything added while a tab is open belongs to it.
+ * beginWindow()/endWindow() put a group of add* calls in a fixed, non-movable
+ * ImGui window chosen by PanelSlot. The slots come from EditorLayout, which
+ * leaves the center-top free for the 3D view; the panels sit in the side
+ * columns and the bottom bar. beginTab()/endTab() still group calls in a tab
+ * bar; the first profiling tab opens a fixed "Profiling" window in the bottom
+ * bar, whether or not the debug panels are enabled.
  */
 template <bool Active> struct PanelApi {
   static void addText(const std::string &label, const std::string &value) {
@@ -53,6 +64,21 @@ template <bool Active> struct PanelApi {
       return detail::addButton(label);
     return false;
   }
+  /** A selectable row. Returns true on the frame it was clicked. */
+  static bool addSelectable(const std::string &label, bool selected) {
+    if constexpr (Active)
+      return detail::addSelectable(label, selected);
+    return false;
+  }
+  /** A list box driven by `items`; `*currentItem` is the selected index, or
+   *  -1 for none. Returns true when the user picks a row. */
+  static bool addListBox(const std::string &label,
+                         const std::vector<std::string> &items,
+                         int *currentItem, int heightInItems = 8) {
+    if constexpr (Active)
+      return detail::addListBox(label, items, currentItem, heightInItems);
+    return false;
+  }
   static void addValue(const std::string &label, float v) {
     if constexpr (Active)
       detail::addValue(label, v);
@@ -60,6 +86,28 @@ template <bool Active> struct PanelApi {
   static void addVec3(const std::string &label, const core::Vec3 &v) {
     if constexpr (Active)
       detail::addVec3(label, v);
+  }
+  /** Editable scalar/vector/text widgets. Each returns true on the frame the
+   *  value changed, so callers can write it back to the ECS. */
+  static bool addDragFloat(const std::string &label, float *v) {
+    if constexpr (Active)
+      return detail::addDragFloat(label, v);
+    return false;
+  }
+  static bool addDragInt(const std::string &label, int *v) {
+    if constexpr (Active)
+      return detail::addDragInt(label, v);
+    return false;
+  }
+  static bool addDragFloats(const std::string &label, float *v, int count) {
+    if constexpr (Active)
+      return detail::addDragFloats(label, v, count);
+    return false;
+  }
+  static bool addTextField(const std::string &label, std::string *value) {
+    if constexpr (Active)
+      return detail::addTextField(label, value);
+    return false;
   }
   static void addSlider(const std::string &label, float *v, float min,
                         float max) {
@@ -101,6 +149,27 @@ template <bool Active> struct PanelApi {
     if constexpr (Active)
       detail::endTab();
   }
+
+  /** Starts a non-movable window called `title` in a fixed layout `slot`; the
+   *  add* calls until endWindow() go into it. Returns false while the window
+   *  is collapsed, so the caller can skip building its contents. endWindow()
+   *  is safe to call either way and must always be paired with beginWindow():
+   *
+   *      if (DebugUI::beginWindow("Inspector", PanelSlot::RightTop)) {
+   *        ...add*...
+   *      }
+   *      DebugUI::endWindow();
+   *
+   *  Only valid between beginFrame() and endFrame(). Do not nest windows. */
+  static bool beginWindow(const std::string &title, PanelSlot slot) {
+    if constexpr (Active)
+      return detail::beginWindow(title, slot);
+    return false;
+  }
+  static void endWindow() {
+    if constexpr (Active)
+      detail::endWindow();
+  }
 };
 
 /**
@@ -112,7 +181,7 @@ template <bool Active> struct PanelApi {
  *    or system adds through DebugUI. OFF turns those calls into empty inlines.
  *  - COMPONENG_PROFILING (default OFF, see Profiling): the timing panes, drawn
  *    through ProfilerUI.
- * ImGui itself is always built, for the FPS window.
+ * ImGui itself is always built, for the Debug Info window that holds the FPS.
  *
  * Code that calls ImGui directly (rather than through DebugUI / ProfilerUI)
  * must stay between beginFrame() and endFrame().
@@ -121,7 +190,7 @@ class DebugUI : public PanelApi<kDebugPanelsEnabled> {
 public:
   /** False in builds configured with -DCOMPONENG_DEBUG_UI=OFF. Code that does
    *  extra work only to feed the debug panels can skip it with `if constexpr`.
-   *  The FPS window is shown either way. */
+   *  Debug Info (and the FPS lines in it) is shown either way. */
   static constexpr bool kEnabled = kDebugPanelsEnabled;
 
   // Setup and teardown of ImGui context and the render device's bindings. The
@@ -143,7 +212,8 @@ public:
   static void beginFrame(ecs::World &world);
   static void endFrame(ecs::World &world);
 
-  /** Shows the frame rate in its own small window. */
+  /** Adds the frame rate lines to the "Debug Info" window, opening it if
+   *  nothing else is current. Valid between beginFrame() and endFrame(). */
   static void showFps(float fps, float avgFps);
 };
 

@@ -11,6 +11,7 @@ class IEventQueue {
 public:
   virtual ~IEventQueue() = default;
   virtual void swapBuffers() = 0;
+  virtual void clear() = 0;
 };
 
 template <typename EventType> class EventQueue : public IEventQueue {
@@ -25,6 +26,11 @@ public:
 
   void swapBuffers() override {
     m_read.swap(m_write);
+    m_write.clear();
+  }
+
+  void clear() override {
+    m_read.clear();
     m_write.clear();
   }
 
@@ -46,6 +52,12 @@ public:
   void swapBuffers() {
     for (auto &pair : m_queues) {
       pair.second->swapBuffers();
+    }
+  }
+
+  void clear() {
+    for (auto &pair : m_queues) {
+      pair.second->clear();
     }
   }
 

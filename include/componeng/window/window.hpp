@@ -48,13 +48,23 @@ public:
     return m_handle;
   }
 
-  // Letterbox the render area to 16:9 inside a w x h framebuffer.
+  // Letterbox the render area to 16:9 inside a w x h framebuffer. With editor
+  // viewport mode on, use EditorLayout's center slot instead, leaving the
+  // sides and bottom free for UI panels.
   void setViewport(int w, int h);
+
+  // Switches between the 16:9 letterbox and the editor layout. Safe before
+  // init(); the mode is applied when the window opens or is resized.
+  void setEditorViewport(bool enabled);
+  bool editorViewport() const {
+    return m_editorViewport;
+  }
 
 private:
   GLFWwindow *m_handle = nullptr;
   componeng::renderer::rhi::IDevice *m_renderDevice = nullptr;
   CursorMode m_cursorMode = CursorMode::Captured;
+  bool m_editorViewport = false;
   int m_width = 0;
   int m_height = 0;
 };

@@ -1220,6 +1220,9 @@ void VulkanDevice::imguiRender() {
   ui.color.load = rhi::LoadOp::Load;
   ui.hasDepth = false;
   beginRendering(ui);
+  // beginRendering would inherit the scene's window viewport. The UI covers
+  // the whole window (side/bottom panels), so override it for this pass.
+  setViewport({0, 0, m_extent.width, m_extent.height});
   ImGui_ImplVulkan_RenderDrawData(data, m_cmd);
   endRendering();
   // ImGui bound its own pipeline and sets.

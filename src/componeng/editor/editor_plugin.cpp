@@ -1,10 +1,16 @@
 #include "componeng/editor/editor_plugin.hpp"
 
+#include "componeng/editor/console_panel_system.hpp"
 #include "componeng/editor/editor_camera_system.hpp"
+#include "componeng/editor/editor_menu_bar_system.hpp"
+#include "componeng/editor/editor_scene_state.hpp"
+#include "componeng/editor/editor_scene_system.hpp"
+#include "componeng/editor/editor_selection.hpp"
+#include "componeng/editor/entity_panel_system.hpp"
+#include "componeng/editor/inspector_system.hpp"
 
 #include "componeng/camera/camera_plugin.hpp"
 #include "componeng/camera/main_camera.hpp"
-#include "componeng/ui/debug_ui.hpp"
 #include "componeng/core/engine.hpp"
 #include "componeng/core/math/ops.hpp"
 #include "componeng/core/transform_component.hpp"
@@ -13,6 +19,8 @@
 #include "componeng/renderer/component/material_component.hpp"
 #include "componeng/renderer/component/mesh_component.hpp"
 #include "componeng/renderer/render_plugin.hpp"
+#include "componeng/ui/debug_ui.hpp"
+#include "componeng/window/window.hpp"
 
 #include <cmath>
 #include <stdexcept>
@@ -23,12 +31,13 @@ namespace {
 class EditorSystem final : public componeng::ecs::ISystem {
 public:
   void onUpdate(const componeng::ecs::SystemState &state) override {
-    if (componeng::ui::DebugUI::beginTab("Editor")) {
+    if (componeng::ui::DebugUI::beginWindow(
+            "Editor", componeng::ui::PanelSlot::LeftMiddle)) {
       if (componeng::ui::DebugUI::addButton("Add Cube")) {
         addCube(*state.world);
       }
     }
-    componeng::ui::DebugUI::endTab();
+    componeng::ui::DebugUI::endWindow();
   }
 
 private:
@@ -65,10 +74,39 @@ void EditorPlugin::build(componeng::core::Engine &engine) {
   }
   engine.require<componeng::input::InputPlugin>();
   engine.require<componeng::renderer::RenderPlugin>();
+  // Reserve the center-top for the 3D view; panels occupy the sides and bottom.
+  if (engine.world().hasResource<componeng::window::Window>()) {
+    engine.world().getResource<componeng::window::Window>().setEditorViewport(
+        true);
+  }
+  engine.world().setResource(EditorSelection{});
+  engine.world().setResource(EditorSceneState{});
+  engine.world().registerSystem<EditorMenuBarSystem>(
+      componeng::ecs::SystemGroup::Simulation);
+  engine.world().registerSystem<EditorSceneSystem>(
+      componeng::ecs::SystemGroup::Simulation);
   engine.world().registerSystem<EditorSystem>(
       componeng::ecs::SystemGroup::Simulation);
   engine.world().registerSystem<EditorCameraSystem>(
       componeng::ecs::SystemGroup::Simulation);
+  engine.world().registerSystem<EntityPanelSystem>(
+      componeng::ecs::SystemGroup::Simulation);
+  engine.world().registerSystem<InspectorSystem>(
+      componeng::ecs::SystemGroup::Simulation);
+  engine.world().registerSystem<ConsolePanelSystem>(
+      componeng::ecs::SystemGroup::Simulation);
+
+  // ImGui has one current window at a time: the menu bar and scene commands
+  // must finish before any panel opens its window. Scene commands also run
+  // before systems that read entities/camera/selection.
+  engine.world()
+      .addSystemBefore<EditorMenuBarSystem, EditorSceneSystem, EditorSystem,
+                       EditorCameraSystem, EntityPanelSystem, InspectorSystem,
+                       ConsolePanelSystem>();
+  engine.world()
+      .addSystemBefore<EditorSceneSystem, EditorSystem, EditorCameraSystem,
+                       EntityPanelSystem, InspectorSystem,
+                       ConsolePanelSystem>();
 }
 
 } // namespace componeng::editor

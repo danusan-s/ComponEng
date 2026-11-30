@@ -3,7 +3,9 @@
 #include "componeng/ecs/entity.hpp"
 
 #include <assert.h>
+#include <cstddef>
 #include <queue>
+#include <utility>
 
 namespace componeng::ecs {
 
@@ -83,6 +85,15 @@ public:
   void setRecord(EntityID id, const EntityRecord &record) {
     assert(isInBounds(id) && "Entity out of range.");
     m_entityRecords[id] = record;
+  }
+
+  /** Calls fn for every alive ID, including entities with no components. */
+  template <typename Fn> void forEachAlive(Fn &&fn) const {
+    for (std::size_t id = 1; id < m_entityRecords.size(); ++id) {
+      if (m_entityRecords[id].generation % 2 == 1) {
+        fn(static_cast<EntityID>(id));
+      }
+    }
   }
 
   size_t getLivingEntityCount() const {
