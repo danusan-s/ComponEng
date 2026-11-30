@@ -4,6 +4,7 @@
 #include "componeng/core/types.hpp"
 
 #include <string>
+#include <vector>
 
 namespace componeng::ecs {
 class World;
@@ -22,6 +23,9 @@ namespace detail {
 // Call them through DebugUI or ProfilerUI, which compile the call away.
 void addText(const std::string &label, const std::string &value);
 bool addButton(const std::string &label);
+bool addSelectable(const std::string &label, bool selected);
+bool addListBox(const std::string &label, const std::vector<std::string> &items,
+                int *currentItem, int heightInItems = 8);
 void addValue(const std::string &label, float v);
 void addVec3(const std::string &label, const core::Vec3 &v);
 bool addSection(const std::string &label);
@@ -51,6 +55,21 @@ template <bool Active> struct PanelApi {
   static bool addButton(const std::string &label) {
     if constexpr (Active)
       return detail::addButton(label);
+    return false;
+  }
+  /** A selectable row. Returns true on the frame it was clicked. */
+  static bool addSelectable(const std::string &label, bool selected) {
+    if constexpr (Active)
+      return detail::addSelectable(label, selected);
+    return false;
+  }
+  /** A list box driven by `items`; `*currentItem` is the selected index, or
+   *  -1 for none. Returns true when the user picks a row. */
+  static bool addListBox(const std::string &label,
+                         const std::vector<std::string> &items,
+                         int *currentItem, int heightInItems = 8) {
+    if constexpr (Active)
+      return detail::addListBox(label, items, currentItem, heightInItems);
     return false;
   }
   static void addValue(const std::string &label, float v) {

@@ -128,6 +128,25 @@ bool addButton(const std::string &label) {
   return ImGui::Button(label.c_str());
 }
 
+bool addSelectable(const std::string &label, bool selected) {
+  if (!s_frameActive)
+    return false;
+  return ImGui::Selectable(label.c_str(), selected);
+}
+
+bool addListBox(const std::string &label, const std::vector<std::string> &items,
+                int *currentItem, int heightInItems) {
+  if (!s_frameActive || items.empty())
+    return false;
+  std::vector<const char *> entries;
+  entries.reserve(items.size());
+  for (const std::string &item : items) {
+    entries.push_back(item.c_str());
+  }
+  return ImGui::ListBox(label.c_str(), currentItem, entries.data(),
+                        static_cast<int>(entries.size()), heightInItems);
+}
+
 void addValue(const std::string &label, float v) {
   if (!s_frameActive)
     return;

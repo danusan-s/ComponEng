@@ -1,10 +1,11 @@
 #include "componeng/editor/editor_plugin.hpp"
 
 #include "componeng/editor/editor_camera_system.hpp"
+#include "componeng/editor/editor_selection.hpp"
+#include "componeng/editor/entity_panel_system.hpp"
 
 #include "componeng/camera/camera_plugin.hpp"
 #include "componeng/camera/main_camera.hpp"
-#include "componeng/ui/debug_ui.hpp"
 #include "componeng/core/engine.hpp"
 #include "componeng/core/math/ops.hpp"
 #include "componeng/core/transform_component.hpp"
@@ -13,6 +14,7 @@
 #include "componeng/renderer/component/material_component.hpp"
 #include "componeng/renderer/component/mesh_component.hpp"
 #include "componeng/renderer/render_plugin.hpp"
+#include "componeng/ui/debug_ui.hpp"
 
 #include <cmath>
 #include <stdexcept>
@@ -65,9 +67,12 @@ void EditorPlugin::build(componeng::core::Engine &engine) {
   }
   engine.require<componeng::input::InputPlugin>();
   engine.require<componeng::renderer::RenderPlugin>();
+  engine.world().setResource(EditorSelection{});
   engine.world().registerSystem<EditorSystem>(
       componeng::ecs::SystemGroup::Simulation);
   engine.world().registerSystem<EditorCameraSystem>(
+      componeng::ecs::SystemGroup::Simulation);
+  engine.world().registerSystem<EntityPanelSystem>(
       componeng::ecs::SystemGroup::Simulation);
 }
 
