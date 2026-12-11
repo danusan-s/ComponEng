@@ -48,6 +48,8 @@ class ComponentColumn {
 private:
   AlignedBuffer m_buffer;
   void (*m_destructor)(void *) = nullptr;
+  void (*m_moveConstruct)(void *, void *) = nullptr; // dst, src (src left moved-from)
+  bool m_triviallyRelocatable = false;
   ColumnVersion m_version = 0;
   std::vector<RowVersion> m_rowVersions;
   std::atomic<RowVersion> m_nextRowVersion{0};
@@ -64,10 +66,13 @@ public:
   size_t m_count = 0;
 
   ComponentColumn(size_t componentSize, size_t alignment,
-                  void (*destructor)(void *) = nullptr)
+                  void (*destructor)(void *) = nullptr,
+                  void (*moveConstruct)(void *, void *) = nullptr,
+                  bool triviallyRelocatable = false)
       // Order must match declaration order; members initialize in the latter
       // regardless of how they are listed here.
-      : m_buffer(alignment), m_destructor(destructor), m_stride(componentSize) {
+      : m_buffer(alignment), m_destructor(destructor), m_moveConstruct(moveConstruct),
+        m_triviallyRelocatable(triviallyRelocatable), m_stride(componentSize) {
     if (m_stride % alignment != 0) {
       m_stride = (m_stride / alignment + 1) * alignment;
     }
@@ -83,12 +88,16 @@ public:
 
   ComponentColumn(ComponentColumn &&other) noexcept
       : m_buffer(std::move(other.m_buffer)), m_destructor(other.m_destructor),
+        m_moveConstruct(other.m_moveConstruct),
+        m_triviallyRelocatable(other.m_triviallyRelocatable),
         m_version(other.m_version),
         m_rowVersions(std::move(other.m_rowVersions)),
         m_nextRowVersion(other.m_nextRowVersion.load(std::memory_order_relaxed)),
         m_dirty(other.m_dirty.load(std::memory_order_relaxed)),
         m_stride(other.m_stride), m_count(other.m_count) {
     other.m_destructor = nullptr;
+    other.m_moveConstruct = nullptr;
+    other.m_triviallyRelocatable = false;
     other.m_version = 0;
     other.m_nextRowVersion.store(0, std::memory_order_relaxed);
     other.m_stride = 0;
@@ -100,6 +109,8 @@ public:
     if (this != &other) {
       m_buffer = std::move(other.m_buffer);
       m_destructor = other.m_destructor;
+      m_moveConstruct = other.m_moveConstruct;
+      m_triviallyRelocatable = other.m_triviallyRelocatable;
       m_version = other.m_version;
       m_rowVersions = std::move(other.m_rowVersions);
       m_nextRowVersion.store(other.m_nextRowVersion.load(std::memory_order_relaxed),
@@ -110,6 +121,8 @@ public:
       m_count = other.m_count;
 
       other.m_destructor = nullptr;
+      other.m_moveConstruct = nullptr;
+      other.m_triviallyRelocatable = false;
       other.m_version = 0;
       other.m_nextRowVersion.store(0, std::memory_order_relaxed);
       other.m_stride = 0;
@@ -179,11 +192,46 @@ public:
     }
   }
 
+  void reserveRows(size_t desiredRows) {
+    const size_t desiredBytes = desiredRows * m_stride;
+    if (desiredBytes <= m_buffer.capacity())
+      return;
+
+    const size_t align = m_buffer.alignment();
+    size_t allocSize = desiredBytes;
+    if (allocSize % align != 0) {
+      allocSize = (allocSize / align + 1) * align;
+    }
+
+    if (m_triviallyRelocatable || m_count == 0) {
+      m_buffer.resize(allocSize);
+      return;
+    }
+
+    // Non-trivial types: allocate fresh storage, move-construct elements, then
+    // destroy old elements. We cannot memcpy owning objects.
+    std::byte *newData = static_cast<std::byte *>(
+        ::operator new(allocSize, std::align_val_t(align)));
+    for (size_t i = 0; i < m_count; ++i) {
+      void *dst = newData + (i * m_stride);
+      void *src = at(i);
+      if (m_moveConstruct) {
+        m_moveConstruct(dst, src);
+      } else {
+        std::memcpy(dst, src, m_stride);
+      }
+      if (m_destructor)
+        m_destructor(src);
+    }
+
+    // Old elements destroyed; install new storage without copying bytes.
+    m_buffer.adoptRawStorage(newData, allocSize, allocSize);
+  }
+
   void pushBackEmpty() {
-    if (m_count >= m_buffer.capacity() / m_stride) {
-      size_t newCapacity =
-          m_buffer.capacity() == 0 ? 8 : m_buffer.capacity() * 2;
-      m_buffer.resize(newCapacity * m_stride);
+    if (m_count + 1 > (m_buffer.capacity() / (m_stride == 0 ? 1 : m_stride))) {
+      size_t newRows = m_count == 0 ? 8 : m_count * 2;
+      reserveRows(newRows);
     }
     m_rowVersions.push_back(nextRowVersion());
     ++m_count;
@@ -196,14 +244,72 @@ public:
     }
     markWritten();
     if (row < m_count - 1) {
+      // Destroy destination, move/copy last into it, destroy moved-from last.
       if (m_destructor)
         m_destructor(at(row));
-      std::memcpy(at(row), at(m_count - 1), m_stride);
-      // The version travels with the data, then changes so caches comparing
-      // against the old row cannot mistake it for the same instance.
-      bumpRow(row);
-    } else if (m_destructor) {
+      if (m_triviallyRelocatable) {
+        std::memcpy(at(row), at(m_count - 1), m_stride);
+      } else if (m_moveConstruct) {
+        m_moveConstruct(at(row), at(m_count - 1));
+        if (m_destructor)
+          m_destructor(at(m_count - 1));
+      } else {
+        std::memcpy(at(row), at(m_count - 1), m_stride);
+      }
+      // Fresh version for the moved-in instance.
+      m_rowVersions[row] = nextRowVersion();
+    } else {
+      if (m_destructor)
+        m_destructor(at(row));
+    }
+    m_rowVersions.pop_back();
+    --m_count;
+  }
+
+  /** Move-constructs into an allocated-but-uninitialized row (e.g. migration
+   *  destination). Does not destroy existing row contents. */
+  void moveConstructInto(size_t row, void *src) {
+    if (row >= m_count) {
+      throw std::runtime_error("ComponentColumn: Invalid row index");
+    }
+    if (m_triviallyRelocatable) {
+      std::memcpy(at(row), src, m_stride);
+    } else if (m_moveConstruct) {
+      m_moveConstruct(at(row), src);
+    } else {
+      std::memcpy(at(row), src, m_stride);
+    }
+    bumpRow(row);
+  }
+
+  /** Destroys the value in `row` without touching row bookkeeping. */
+  void destroyAt(size_t row) {
+    if (row >= m_count) {
+      throw std::runtime_error("ComponentColumn: Invalid row index");
+    }
+    if (m_destructor)
       m_destructor(at(row));
+  }
+
+  /** For a row whose value was already destroyed, moves the last row into it
+   *  (or just drops last when removing the last row). Used by archetype
+   *  migration after carried components were moved out. */
+  void relocateLastIntoHole(size_t row) {
+    if (row >= m_count) {
+      throw std::runtime_error("ComponentColumn: Invalid row index");
+    }
+    markWritten();
+    if (row < m_count - 1) {
+      if (m_triviallyRelocatable) {
+        std::memcpy(at(row), at(m_count - 1), m_stride);
+      } else if (m_moveConstruct) {
+        m_moveConstruct(at(row), at(m_count - 1));
+        if (m_destructor)
+          m_destructor(at(m_count - 1));
+      } else {
+        std::memcpy(at(row), at(m_count - 1), m_stride);
+      }
+      m_rowVersions[row] = nextRowVersion();
     }
     m_rowVersions.pop_back();
     --m_count;

@@ -66,22 +66,26 @@ public:
   /**
    * Swap-removes the given row from every component column.
    *
-   * Takes a row rather than an EntityID because the caller already holds the
-   * row in the entity's record; looking it up again would mean keeping a
-   * second copy of that mapping here.
-   *
-   * @return the EntityID swapped into the freed row, or INVALID_ENTITY if the
-   * removed row was the last one. The caller must repoint that entity's
-   * record, otherwise every later access reads the wrong row.
+   * `alreadyDestroyed` marks columns whose row value was already
+   * destroyed/moved out (used by migration): those columns will only relocate
+   * the last row into the hole.
    */
-  EntityID removeEntityAtRow(std::size_t row) {
+  EntityID removeEntityAtRow(std::size_t row, Signature alreadyDestroyed = {}) {
     if (row >= m_rowToEntity.size()) {
       throw std::runtime_error("Archetype: Invalid row index");
     }
     const std::size_t lastRow = m_rowToEntity.size() - 1;
 
-    for (auto &col : m_columns) {
-      col.remove(row);
+    std::size_t col = 0;
+    for (size_t c = 0; c < MAX_COMPONENTS; ++c) {
+      if (!m_signature.test(c))
+        continue;
+      if (alreadyDestroyed.test(c)) {
+        m_columns[col].relocateLastIntoHole(row);
+      } else {
+        m_columns[col].remove(row);
+      }
+      ++col;
     }
 
     if (row == lastRow) {

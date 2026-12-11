@@ -62,16 +62,12 @@ struct ComponentInfo {
   size_t size = 0;
   size_t alignment = 0;
   void (*destructor)(void *) = nullptr;
+  void (*moveConstruct)(void *dst, void *src) = nullptr; // src left moved-from
+  bool triviallyRelocatable = false;
   nlohmann::json (*serializer)(const void *) = nullptr;
   void *(*deserializer)(const nlohmann::json &) = nullptr;
   /**
    * Frees the heap object returned by deserializer.
-   *
-   * Callers typically memcpy the deserialized bytes into archetype storage
-   * (see World::addComponentById) and then free the source. That is only
-   * correct because every component type is trivially copyable — which is
-   * why core::Name exists instead of std::string. A component with an owning
-   * member would turn this into a double-free.
    */
   void (*deleter)(void *) = nullptr;
 
@@ -150,6 +146,14 @@ public:
         static_cast<T *>(ptr)->~T();
       };
     }
+    // Move-construct is used for archetype migration/swap-remove.
+    m_componentInfos[id].triviallyRelocatable =
+        std::is_trivially_move_constructible_v<T> &&
+        std::is_trivially_destructible_v<T>;
+    m_componentInfos[id].moveConstruct = [](void *dst, void *src) {
+      new (dst) T(std::move(*static_cast<T *>(src)));
+    };
+
     // Store serializer, deserializer and field metadata only for types that
     // opted in with SERIALIZABLE_COMPONENT.
     if constexpr (serialization::has_serialization<T>::value) {

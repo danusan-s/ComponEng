@@ -62,16 +62,19 @@ private:
       return;
 
     const Signature carried = oldSig & newSig;
+    // Move-construct carried components into destination row, then destroy the
+    // moved-from source objects. Non-carried components are destroyed later by
+    // removeEntityAtRow().
     for (ComponentID c = 0; c < MAX_COMPONENTS; ++c) {
       if (!carried.test(c))
         continue;
-      const auto &src = oldArchetype->readColumn(c);
+      auto &src = oldArchetype->columnForQuery(c);
       auto &dst = newArchetype.writeColumn(c);
-      dst.bumpRow(newRow);
-      std::memcpy(dst.at(newRow), src.at(oldRow), src.m_stride);
+      dst.moveConstructInto(newRow, src.at(oldRow));
+      src.destroyAt(oldRow);
     }
 
-    EntityID moved = oldArchetype->removeEntityAtRow(oldRow);
+    EntityID moved = oldArchetype->removeEntityAtRow(oldRow, carried);
     if (moved != INVALID_ENTITY) {
       EntityRecord movedRecord = m_entityManager.getRecord(moved);
       movedRecord.row = oldRow;
@@ -227,15 +230,13 @@ public:
     Archetype &newArchetype = m_archetypeManager.getByID(newArchetypeId);
     std::size_t newRow = newArchetype.addEntity(entity);
 
-    const ComponentInfo &info =
-        m_componentRegistry.getComponentInfo(componentID);
-
     migrateEntityToArchetype(record.row, oldSig, newSig, oldArchetype,
                              newArchetype, newRow);
 
     ComponentColumn &column = newArchetype.writeColumn(componentID);
-    column.bumpRow(newRow);
-    std::memcpy(column.at(newRow), componentData, info.size);
+    // componentData points to a live source object (e.g. deserializer output).
+    // Move-construct into storage; caller destroys/frees the source.
+    column.moveConstructInto(newRow, const_cast<void *>(componentData));
 
     record.archetypeId = newArchetypeId;
     record.row = static_cast<std::uint32_t>(newRow);

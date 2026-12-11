@@ -29,6 +29,7 @@ private:
     }
   }
 
+
 public:
   explicit AlignedBuffer(size_t alignment)
       : m_alignment(std::max(alignment, sizeof(void *))) {
@@ -104,6 +105,17 @@ public:
   }
   size_t capacity() const {
     return m_capacity;
+  }
+  size_t alignment() const {
+    return m_alignment;
+  }
+  /** Adopts already-constructed raw storage (old contents must already be
+   *  destroyed by caller). */
+  void adoptRawStorage(std::byte *data, size_t capacity, size_t size) {
+    release();
+    m_data = data;
+    m_capacity = capacity;
+    m_size = size;
   }
 };
 
